@@ -260,13 +260,23 @@ html, body {
 }
 
 .page {
-  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 800px;
   height: 412px;
   padding: 8px 12px 12px 12px;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  contain: layout style paint;
 }
 
-.page.active { display: block; }
+.page.active {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
 
 /* ================= PAGE 1A & 1B: DEDICATED LEFT-RIGHT AI PAGES ================= */
 .split-layout {
@@ -399,7 +409,10 @@ html, body {
   -webkit-align-items: center;
   justify-content: center;
   -webkit-justify-content: center;
-  overflow: visible;
+  overflow: hidden;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  contain: strict;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -1039,16 +1052,16 @@ html, body {
   color: rgba(255, 255, 255, 0.08);
 }
 
-/* Progressive enhancement: Kyant0-style SDF lens refraction (clear center + curved bevel + vibrancy) */
+/* Hardware-accelerated Apple Liquid Glass (pure GPU blur+saturate, avoids CPU SVG feDisplacementMap lag on MT8167) */
 @supports ((-webkit-backdrop-filter: blur(8px)) or (backdrop-filter: blur(8px))) {
   .lg-surface {
-    -webkit-backdrop-filter: blur(10px) saturate(185%) brightness(1.09) contrast(1.04);
-    backdrop-filter: url(#kyant-lens) blur(7px) saturate(185%) brightness(1.09) contrast(1.04);
+    -webkit-backdrop-filter: blur(12px) saturate(180%) brightness(1.08);
+    backdrop-filter: blur(12px) saturate(180%) brightness(1.08);
   }
 
   .lg-pill {
     -webkit-backdrop-filter: blur(14px) saturate(180%) brightness(1.08);
-    backdrop-filter: url(#kyant-lens) blur(8px) saturate(180%) brightness(1.08);
+    backdrop-filter: blur(14px) saturate(180%) brightness(1.08);
   }
 }
 

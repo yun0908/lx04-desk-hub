@@ -35,7 +35,7 @@
   const frame = now => {
     requestAnimationFrame(frame);
     if (paused || !app) return;
-    if (now - lastDraw < 34) return; // ~28-30fps cap for silky touch response on embedded GPUs
+    if (now - lastDraw < 48) return; // ~20fps cap: silky chibi animation with minimal MT8167 GPU load
     const dt = Math.min(.06, (now - last) / 1000 || .033); last = now; lastDraw = now;
     const { pet, director, face } = app;
     if (!director.busy) { if (held) director.play(held); else if (auto && (idle += dt) > next) { idle = 0; next = 8 + Math.random() * 10; const A = api.acts; director.play(A[Math.floor(Math.random() * A.length)]); } }
