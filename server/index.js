@@ -271,9 +271,10 @@ function serveStatic(res, relPath) {
     return;
   }
   const ext = path.extname(fullPath);
+  const isImmutableAsset = safePath.startsWith('pet/characters/') && (ext === '.webp' || ext === '.json' || ext === '.js');
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Cache-Control': 'no-cache'
+    'Cache-Control': isImmutableAsset ? 'public, max-age=31536000, immutable' : 'no-cache'
   });
   fs.createReadStream(fullPath).pipe(res);
 }

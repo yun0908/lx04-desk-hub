@@ -147,7 +147,8 @@
     targetPet: 'gpt',
     acts: [],
     lastStatus: null,
-    lastWaveAt: 0
+    lastWaveAt: 0,
+    preloadedOther: false
   };
 
   function postPetCmd(method, args) {
@@ -170,6 +171,9 @@
     if (!stageEl) return;
     var isAiPage = currentPage === 'codex' || currentPage === 'antigravity';
     stageEl.className = isAiPage ? 'pet-stage' : 'pet-stage pet-hidden';
+    if (sharedPet.ready) {
+      postPetCmd('setPaused', [!isAiPage]);
+    }
     if (!isAiPage) return;
 
     var wantPet = currentPage === 'antigravity' ? 'gemini' : 'gpt';
@@ -231,10 +235,19 @@
       sharedPet.pet = msg.pet || sharedPet.targetPet;
       sharedPet.acts = Array.isArray(msg.acts) ? msg.acts : [];
       sharedPet.lastStatus = null;
+      var isAiPage = currentPage === 'codex' || currentPage === 'antigravity';
+      postPetCmd('setPaused', [!isAiPage]);
       if (sharedPet.pet !== sharedPet.targetPet) {
         postPetCmd('switchTo', [sharedPet.targetPet]);
       } else if (latestData) {
         syncSharedPetStatus(latestData);
+      }
+      if (!sharedPet.preloadedOther) {
+        sharedPet.preloadedOther = true;
+        var other = sharedPet.pet === 'gpt' ? 'gemini' : 'gpt';
+        setTimeout(function () {
+          postPetCmd('preload', [other]);
+        }, 2200);
       }
     } else if (msg.aiPet === 'tap') {
       var acts = sharedPet.acts || [];
