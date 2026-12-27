@@ -26,9 +26,12 @@
 - 全屏超大 `SF Pro Rounded` 翻页时钟，适配 LX04 **240 DPI** 物理屏幕远距离可读性；
 - 独立 **专注（番茄钟）** 标签页（25m / 5m / 15m 预设）。
 
-### 4. Apple Liquid Glass 光学材质
-- 借鉴 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) 的 SDF 圆角凸透镜原理，使用 Canvas 实时生成圆角矩形法线位移图 + SVG `feDisplacementMap` 折射滤镜 + 方向性高光镜面边；
-- 配合自定义星空壁纸（`public/wallpaper.jpg`，可直接替换），在升级 **WebView 138** 后的 LX04 上呈现通透的液态玻璃质感。
+### 4. Apple Liquid Glass 光学材质 & LX04 嵌入式性能优化
+- 借鉴 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) 的液态玻璃美学，采用**纯 GPU 硬件加速**的 `backdrop-filter: blur + saturate` 搭配方向性双高光镜面边与自定义星空壁纸（`public/wallpaper.jpg`，可直接替换），在升级 **WebView 138** 后的 LX04 上呈现通透质感；
+- **专为 LX04（MT8167 / PowerVR GE8300）深度优化**：
+  - 单个共享 WebGL 桌宠舞台 + `400×440` 20fps 独立合成层渲染，避免多 WebGL 上下文抢占显存；
+  - 后台静默预热另一位角色 + 非 AI 页自动暂停 WebGL + `/pet/characters/` 永久本地缓存；
+  - 页面切换采用 `visibility + opacity` 零重排图层切换与 `touchstart` 零延迟触控响应，日常切页丝滑跟手。
 
 ### 5. 键鼠联动自动亮屏 / 硬件息屏
 - **macOS** 通过 `ioreg IOHIDSystem`、**Windows** 通过 `GetLastInputInfo` 实时检测键鼠空闲时长（无需额外隐私权限）；
@@ -94,7 +97,7 @@ lx04-desk-hub/
 ├── public/
 │   ├── index.html               # 800×480 液态玻璃触屏主页面
 │   ├── styles.css               # 适配 240 DPI 的 Apple Liquid Glass 样式
-│   ├── app.js                   # ES5 兼容前端逻辑（SSE、SDF 位移图、桌宠状态机、零延迟触控）
+│   ├── app.js                   # ES5 兼容前端逻辑（SSE、共享桌宠状态机、零延迟触控）
 │   ├── pet/                     # ai-work-pet 实时 WebGL 桌宠引擎（GPT 白龙娘 & Gemini 星猫娘）
 │   ├── wallpaper.jpg            # 自定义背景壁纸（可自由替换）
 │   ├── settings.html            # 电脑端 /settings 控制中心与 800×480 预览
@@ -121,4 +124,4 @@ lx04-desk-hub/
 
 ## License
 
-[MIT](LICENSE)
+代码采用 [MIT](LICENSE) 开源协议；`public/pet/characters/` 下的桌宠原画与贴图素材源自 [hhxk233/ai-work-pet](https://github.com/hhxk233/ai-work-pet)，遵循 **CC BY-NC 4.0**（署名、非商业性使用，详见 `public/pet/LICENSE-ART.md`）。
