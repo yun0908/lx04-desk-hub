@@ -12,8 +12,8 @@
 - **Codex 专属页**：直接解析本机 `~/.codex/sessions/*.jsonl`（零 Token 消耗、无需 API Key），实时展示：
   - 任务状态（空闲 / 运行中 / 待确认）与运行计时器 / 当前时钟
   - **5H 剩余 & 7D 剩余**大号百分比、具体刷新时间与渐变进度条（窗口过期自动回满）
-  - **ChatGPT 白龙娘动态桌宠**：随状态自动切换待机 / 奔跑 / 等待动画，空闲随机触发招手、跳跃，点击屏幕可实时互动
-- **Antigravity 专属页**：自动采集本机 Antigravity 状态与 Gemini 额度（支持 `POST /api/hook/antigravity` 推送与 `/settings` 手动校准兜底），同步展示 **5H 剩余 & 7D 剩余**、具体刷新时间，并搭配 **Gemini 星猫娘动态桌宠**。
+  - **ChatGPT 白龙娘动态桌宠**（基于 `ai-work-pet` 实时 WebGL 物理绑定）：呼吸、眨眼、尾巴与翅膀自然摆动；运行中自动掀开笔记本敲代码、待确认挥手提醒、空闲随机表演吃小饼干/白龙抱枕/伸懒腰等 20+ 种动作，点击可随机互动
+- **Antigravity 专属页**：自动采集本机 Antigravity 状态与 Gemini 额度（支持 `POST /api/hook/antigravity` 推送与 `/settings` 手动校准兜底），同步展示 **5H 剩余 & 7D 剩余**、具体刷新时间，并搭配 **Gemini 星猫娘动态桌宠**（活脸眨眼、猫耳/尾巴物理跟随，支持看屏幕/记笔记/喝牛奶/猫猫拳/扑星星/比心等 20+ 种动作）。
 - **智能自动切屏**：Codex 或 Antigravity 开跑 / 进入 `待确认` 时自动切到对应页面。
 
 ### 2. Spotify 黑胶动态歌词舞台（免 OAuth）
@@ -95,7 +95,7 @@ lx04-desk-hub/
 │   ├── index.html               # 800×480 液态玻璃触屏主页面
 │   ├── styles.css               # 适配 240 DPI 的 Apple Liquid Glass 样式
 │   ├── app.js                   # ES5 兼容前端逻辑（SSE、SDF 位移图、桌宠状态机、零延迟触控）
-│   ├── pets/                    # ChatGPT 白龙娘 & Gemini 星猫娘动态 WebP 桌宠素材
+│   ├── pet/                     # ai-work-pet 实时 WebGL 桌宠引擎（GPT 白龙娘 & Gemini 星猫娘）
 │   ├── wallpaper.jpg            # 自定义背景壁纸（可自由替换）
 │   ├── settings.html            # 电脑端 /settings 控制中心与 800×480 预览
 │   ├── settings.css
@@ -113,7 +113,7 @@ lx04-desk-hub/
 
 ## 致谢
 
-- [fywdy/chatgpt-chibi-pets](https://github.com/fywdy/chatgpt-chibi-pets) — ChatGPT 白龙娘 & Gemini 星猫娘 Q 版动态桌宠素材（CC BY-NC 4.0）
+- [hhxk233/ai-work-pet](https://github.com/hhxk233/ai-work-pet) — GPT 白龙娘 & Gemini 星猫娘实时 WebGL 桌宠引擎与原画素材（代码 MIT / 原画 CC BY-NC 4.0）
 - [HuaxinLab/Xiaoai-Speaker-LX04](https://github.com/HuaxinLab/Xiaoai-Speaker-LX04) — LX04 离线修补 `boot` 与 WebView 138 无系统挂载方案
 - [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) — 液态玻璃 SDF 凸透镜折射视觉灵感
 - [TheTimeWalker/wallpanel-android](https://github.com/TheTimeWalker/wallpanel-android) — 开源 Android 全屏仪表盘浏览器

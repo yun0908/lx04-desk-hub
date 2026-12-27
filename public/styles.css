@@ -395,23 +395,20 @@ html, body {
   -webkit-align-items: center;
   justify-content: center;
   -webkit-justify-content: center;
-  margin: 2px 0;
-  cursor: pointer;
+  margin: -4px 0 -6px 0;
+  overflow: visible;
   -webkit-tap-highlight-color: transparent;
 }
 
-.pet-sprite {
-  height: 152px;
-  width: auto;
-  max-width: 100%;
-  object-fit: contain;
-  pointer-events: none;
-  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.42));
-  transition: transform 0.14s ease;
-}
-
-.pet-stage:active .pet-sprite {
-  transform: scale(0.92);
+.pet-frame {
+  width: 170px;
+  height: 186px;
+  border: none;
+  background: transparent;
+  color-scheme: normal;
+  display: block;
+  overflow: hidden;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.36));
 }
 
 .hero-bottom {

@@ -140,55 +140,81 @@
     resetEl.textContent = formatRefreshTime(bucket.resetsAtMs);
   }
 
-  var petState = {
-    codex: { overrideAction: null, overrideUntil: 0, nextAutoAt: Date.now() + 12000 },
-    antigravity: { overrideAction: null, overrideUntil: 0, nextAutoAt: Date.now() + 16000 }
+  var petFrames = {
+    codex: { ready: false, acts: [], lastStatus: null, lastWaveAt: 0 },
+    antigravity: { ready: false, acts: [], lastStatus: null, lastWaveAt: 0 }
   };
 
-  function resolvePetAction(role, aiStatus) {
+  function postPetCmd(frameEl, method, args) {
+    if (!frameEl || !frameEl.contentWindow) return;
+    try {
+      frameEl.contentWindow.postMessage({ aiPet: method, args: args || [] }, window.location.origin);
+    } catch (e) {}
+  }
+
+  function pickAct(acts, preferred) {
+    for (var i = 0; i < preferred.length; i++) {
+      if (acts.indexOf(preferred[i]) !== -1) return preferred[i];
+    }
+    return null;
+  }
+
+  function syncPetBehavior(role, frameEl, aiStatus) {
+    var pf = petFrames[role];
+    if (!pf || !pf.ready || !frameEl) return;
+
     var now = Date.now();
-    var ps = petState[role];
-    if (ps.overrideAction && now < ps.overrideUntil) {
-      return ps.overrideAction;
+    if (aiStatus === 'working') {
+      if (pf.lastStatus !== 'working') {
+        var workAct = pickAct(pf.acts, ['laptop', 'screen', 'notes', 'think']);
+        if (workAct) postPetCmd(frameEl, 'hold', [workAct]);
+        pf.lastStatus = 'working';
+      }
+      return;
     }
-    ps.overrideAction = null;
 
-    if (aiStatus === 'working') return 'running';
-    if (aiStatus === 'your_turn') return 'waiting';
-
-    // When idle, periodically play a lively waving or jumping gesture
-    if (now >= ps.nextAutoAt) {
-      var gesture = Math.random() < 0.5 ? 'waving' : 'jumping';
-      ps.overrideAction = gesture;
-      ps.overrideUntil = now + 3400;
-      ps.nextAutoAt = now + 15000 + Math.floor(Math.random() * 8000);
-      return gesture;
+    if (aiStatus === 'your_turn') {
+      if (pf.lastStatus !== 'your_turn' || now - pf.lastWaveAt > 18000) {
+        var waitAct = pickAct(pf.acts, ['wave', 'happy', 'jump']);
+        if (waitAct) postPetCmd(frameEl, 'play', [waitAct]);
+        pf.lastStatus = 'your_turn';
+        pf.lastWaveAt = now;
+      }
+      return;
     }
-    return 'idle';
-  }
 
-  function updatePetSprite(role, imgEl, aiStatus) {
-    if (!imgEl) return;
-    var action = resolvePetAction(role, aiStatus);
-    if (imgEl.getAttribute('data-action') !== action) {
-      imgEl.setAttribute('data-action', action);
-      imgEl.src = '/pets/' + role + '/' + action + '.webp';
+    // idle: stop holding so auto-idle freely cycles through all 20+ natural motions
+    if (pf.lastStatus !== 'idle') {
+      postPetCmd(frameEl, 'rest', []);
+      pf.lastStatus = 'idle';
     }
   }
 
-  function triggerPetGesture(role, imgEl) {
-    var ps = petState[role];
-    var actions = ['waving', 'jumping'];
-    var cur = imgEl ? imgEl.getAttribute('data-action') : '';
-    var next = cur === 'waving' ? 'jumping' : (cur === 'jumping' ? 'waving' : actions[Math.floor(Math.random() * actions.length)]);
-    ps.overrideAction = next;
-    ps.overrideUntil = Date.now() + 3600;
-    ps.nextAutoAt = Date.now() + 18000;
-    if (imgEl) {
-      imgEl.setAttribute('data-action', next);
-      imgEl.src = '/pets/' + role + '/' + next + '.webp';
+  window.addEventListener('message', function (e) {
+    if (e.origin !== window.location.origin) return;
+    var msg = e.data;
+    if (!msg || typeof msg !== 'object' || !msg.aiPet) return;
+    var cFrame = $('codexPetFrame');
+    var aFrame = $('agPetFrame');
+    var role = null;
+    if (cFrame && e.source === cFrame.contentWindow) role = 'codex';
+    else if (aFrame && e.source === aFrame.contentWindow) role = 'antigravity';
+    if (!role) return;
+
+    if (msg.aiPet === 'ready') {
+      petFrames[role].ready = true;
+      petFrames[role].acts = Array.isArray(msg.acts) ? msg.acts : [];
+      petFrames[role].lastStatus = null;
+      if (latestData) renderAI(latestData);
+    } else if (msg.aiPet === 'tap') {
+      // On tap, play a random fun motion so touching feels rich and lively
+      var acts = petFrames[role].acts || [];
+      if (acts.length > 0) {
+        var act = acts[Math.floor(Math.random() * acts.length)];
+        postPetCmd(role === 'codex' ? cFrame : aFrame, 'play', [act]);
+      }
     }
-  }
+  });
 
   function renderAI(data) {
     var codex = data.codex || {};
@@ -223,7 +249,7 @@
     var cQuota = codex.quota || {};
     renderRemainingBar($('codexP1Label'), $('codexP1Val'), $('codexP1Bar'), $('codexP1Reset'), cQuota.primary, '5H 剩余', 'codex-bar');
     renderRemainingBar($('codexP2Label'), $('codexP2Val'), $('codexP2Bar'), $('codexP2Reset'), cQuota.secondary, '7D 剩余', 'codex-bar-soft');
-    updatePetSprite('codex', $('codexPetImg'), cSt);
+    syncPetBehavior('codex', $('codexPetFrame'), cSt);
 
     // Antigravity
     $('cardAg').className = 'split-left lg-surface state-' + aSt;
@@ -241,7 +267,7 @@
     var aQuota = ag.quota || {};
     renderRemainingBar($('agP1Label'), $('agP1Val'), $('agP1Bar'), $('agP1Reset'), aQuota.primary, '5H 剩余', 'ag-bar');
     renderRemainingBar($('agP2Label'), $('agP2Val'), $('agP2Bar'), $('agP2Reset'), aQuota.secondary, '7D 剩余', 'ag-bar');
-    updatePetSprite('antigravity', $('agPetImg'), aSt);
+    syncPetBehavior('antigravity', $('agPetFrame'), aSt);
   }
 
   function renderSpotify(data) {
@@ -594,16 +620,6 @@
 
   initLiquidLensFilter();
   bindEvents();
-  if ($('codexPetStage')) {
-    $('codexPetStage').addEventListener('click', function () {
-      triggerPetGesture('codex', $('codexPetImg'));
-    });
-  }
-  if ($('agPetStage')) {
-    $('agPetStage').addEventListener('click', function () {
-      triggerPetGesture('antigravity', $('agPetImg'));
-    });
-  }
   renderClock();
   renderPomodoro();
   connectSSE();
