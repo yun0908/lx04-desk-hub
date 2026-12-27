@@ -1,12 +1,24 @@
 const { execFile } = require('child_process');
+const fs = require('fs');
 
 let lastScreenState = null; // 'awake' | 'asleep' | null
 let lastAdbActionAt = 0;
+let prevIdleSec = 0;
 let adbBusy = false;
+
+function resolveAdbBin() {
+  if (process.platform === 'darwin') {
+    const candidates = ['/opt/homebrew/bin/adb', '/usr/local/bin/adb'];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  return 'adb';
+}
 
 function execAsync(cmd, args, timeout = 3000) {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout, maxBuffer: 512 * 1024 }, (err, stdout) => {
+    execFile(cmd, args, { timeout, maxBuffer: 1024 * 1024 }, (err, stdout) => {
       if (err) reject(err);
       else resolve((stdout || '').trim());
     });
@@ -15,7 +27,9 @@ function execAsync(cmd, args, timeout = 3000) {
 
 async function getSystemIdleSec() {
   if (process.platform === 'darwin') {
-    const out = await execAsync('ioreg', ['-c', 'IOHIDSystem'], 1500);
+    // Use full path /usr/sbin/ioreg so macOS LaunchAgents (which omit /usr/sbin from PATH) work reliably
+    const ioregBin = fs.existsSync('/usr/sbin/ioreg') ? '/usr/sbin/ioreg' : 'ioreg';
+    const out = await execAsync(ioregBin, ['-c', 'IOHIDSystem', '-d', '4'], 1500);
     const match = out.match(/"HIDIdleTime"\s*=\s*(\d+)/);
     if (match) {
       return Math.floor(Number(match[1]) / 1e9);
@@ -37,15 +51,15 @@ Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; pu
 
 async function sendAdbKeyevent(target, keycode) {
   if (!target || adbBusy) return false;
+  const adb = resolveAdbBin();
   adbBusy = true;
   try {
     try {
-      await execAsync('adb', ['-s', target, 'shell', 'input', 'keyevent', String(keycode)], 3000);
+      await execAsync(adb, ['-s', target, 'shell', 'input', 'keyevent', String(keycode)], 3500);
       return true;
     } catch {
-      // Reconnect wireless ADB and retry once
-      await execAsync('adb', ['connect', target], 4000);
-      await execAsync('adb', ['-s', target, 'shell', 'input', 'keyevent', String(keycode)], 3000);
+      await execAsync(adb, ['connect', target], 4500);
+      await execAsync(adb, ['-s', target, 'shell', 'input', 'keyevent', String(keycode)], 3500);
       return true;
     }
   } catch (err) {
@@ -75,31 +89,33 @@ async function syncIdleScreen(config) {
   let idleSec = 0;
   try {
     idleSec = await getSystemIdleSec();
-  } catch {
+  } catch (err) {
+    console.warn('[idle] Failed to read system idle time:', err.message);
     idleSec = 0;
   }
 
   const shouldSleep = enabled && idleSec >= timeoutSec;
+  const mouseJustMovedAfterPause = prevIdleSec >= 10 && idleSec < 2;
+  prevIdleSec = idleSec;
+
   const now = Date.now();
 
   if (enabled && adbTarget) {
     if (shouldSleep && lastScreenState !== 'asleep') {
-      // Turn off LX04 screen via hardware KEYCODE_SLEEP (223)
       sendAdbKeyevent(adbTarget, 223).then((ok) => {
         if (ok) {
           lastScreenState = 'asleep';
           lastAdbActionAt = Date.now();
-          console.log(`[idle] Mac idle ${idleSec}s >= ${timeoutSec}s -> LX04 screen SLEEP`);
+          console.log(`[idle] Host idle ${idleSec}s >= ${timeoutSec}s -> LX04 screen SLEEP`);
         }
       });
-    } else if (!shouldSleep && lastScreenState !== 'awake') {
-      // Wake LX04 screen immediately via hardware KEYCODE_WAKEUP (224)
-      if (now - lastAdbActionAt > 1500) {
+    } else if (!shouldSleep && (lastScreenState !== 'awake' || mouseJustMovedAfterPause)) {
+      if (now - lastAdbActionAt > 2000) {
         sendAdbKeyevent(adbTarget, 224).then((ok) => {
           if (ok) {
             lastScreenState = 'awake';
             lastAdbActionAt = Date.now();
-            console.log(`[idle] Mac active (${idleSec}s) -> LX04 screen WAKE`);
+            console.log(`[idle] Host active (${idleSec}s) -> LX04 screen WAKE`);
           }
         });
       }
