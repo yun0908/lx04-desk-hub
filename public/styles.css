@@ -277,6 +277,7 @@ html, body {
 }
 
 .split-left {
+  position: relative;
   width: 328px;
   margin-right: 14px;
   border-radius: 28px;
@@ -386,23 +387,25 @@ html, body {
 }
 
 .pet-stage {
-  flex: 1;
-  -webkit-flex: 1;
-  min-height: 0;
+  position: absolute;
+  right: 8px;
+  top: 42px;
+  width: 204px;
+  height: 224px;
+  z-index: 3;
   display: flex;
   display: -webkit-flex;
   align-items: center;
   -webkit-align-items: center;
   justify-content: center;
   -webkit-justify-content: center;
-  margin: -4px 0 -6px 0;
   overflow: visible;
   -webkit-tap-highlight-color: transparent;
 }
 
 .pet-frame {
-  width: 170px;
-  height: 186px;
+  width: 204px;
+  height: 224px;
   border: none;
   background: transparent;
   color-scheme: normal;
