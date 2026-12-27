@@ -388,11 +388,11 @@ html, body {
 
 .pet-stage {
   position: absolute;
-  right: 8px;
-  top: 42px;
+  left: 128px;
+  top: 50px;
   width: 204px;
   height: 224px;
-  z-index: 3;
+  z-index: 6;
   display: flex;
   display: -webkit-flex;
   align-items: center;
@@ -401,6 +401,11 @@ html, body {
   -webkit-justify-content: center;
   overflow: visible;
   -webkit-tap-highlight-color: transparent;
+}
+
+.pet-stage.pet-hidden {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .pet-frame {

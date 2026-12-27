@@ -51,6 +51,11 @@
 
     <!-- Main 800x428 content area -->
     <main class="pages" id="pages">
+      <!-- Single shared WebGL pet stage (avoids display:none WebGL bug on Android WebView) -->
+      <div class="pet-stage" id="sharedPetStage">
+        <iframe class="pet-frame" id="sharedPetFrame" src="/pet/stage.html?pet=gpt&follow=1" title="AI 桌宠" allowtransparency="true"></iframe>
+      </div>
+
       <!-- PAGE 1A: CODEX (Dedicated Left-Right Layout) -->
       <section class="page active" id="page-codex">
         <div class="split-layout">
@@ -61,10 +66,6 @@
                 <span class="brand-name">Codex</span>
               </div>
               <span class="status-pill idle" id="codexPill">空闲</span>
-            </div>
-
-            <div class="pet-stage" id="codexPetStage">
-              <iframe class="pet-frame" id="codexPetFrame" src="/pet/stage.html?pet=gpt&follow=1" title="GPT 白龙娘" allowtransparency="true"></iframe>
             </div>
 
             <div class="hero-bottom">
@@ -111,10 +112,6 @@
                 <span class="brand-name">Antigravity</span>
               </div>
               <span class="status-pill idle" id="agPill">空闲</span>
-            </div>
-
-            <div class="pet-stage" id="agPetStage">
-              <iframe class="pet-frame" id="agPetFrame" src="/pet/stage.html?pet=gemini&follow=1" title="Gemini 星猫娘" allowtransparency="true"></iframe>
             </div>
 
             <div class="hero-bottom">

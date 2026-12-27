@@ -69,6 +69,7 @@
       var bp = btns[j].getAttribute('data-page');
       btns[j].className = bp === page ? 'tab-btn active' : 'tab-btn';
     }
+    syncSharedPetPage();
   }
 
   function postJson(url, body, cb) {
@@ -140,12 +141,17 @@
     resetEl.textContent = formatRefreshTime(bucket.resetsAtMs);
   }
 
-  var petFrames = {
-    codex: { ready: false, acts: [], lastStatus: null, lastWaveAt: 0 },
-    antigravity: { ready: false, acts: [], lastStatus: null, lastWaveAt: 0 }
+  var sharedPet = {
+    ready: false,
+    pet: null,
+    targetPet: 'gpt',
+    acts: [],
+    lastStatus: null,
+    lastWaveAt: 0
   };
 
-  function postPetCmd(frameEl, method, args) {
+  function postPetCmd(method, args) {
+    var frameEl = $('sharedPetFrame');
     if (!frameEl || !frameEl.contentWindow) return;
     try {
       frameEl.contentWindow.postMessage({ aiPet: method, args: args || [] }, window.location.origin);
@@ -159,34 +165,57 @@
     return null;
   }
 
-  function syncPetBehavior(role, frameEl, aiStatus) {
-    var pf = petFrames[role];
-    if (!pf || !pf.ready || !frameEl) return;
+  function syncSharedPetPage() {
+    var stageEl = $('sharedPetStage');
+    if (!stageEl) return;
+    var isAiPage = currentPage === 'codex' || currentPage === 'antigravity';
+    stageEl.className = isAiPage ? 'pet-stage' : 'pet-stage pet-hidden';
+    if (!isAiPage) return;
+
+    var wantPet = currentPage === 'antigravity' ? 'gemini' : 'gpt';
+    sharedPet.targetPet = wantPet;
+    if (sharedPet.ready && sharedPet.pet !== wantPet) {
+      sharedPet.lastStatus = null;
+      postPetCmd('switchTo', [wantPet]);
+    } else if (sharedPet.ready && latestData) {
+      syncSharedPetStatus(latestData);
+    }
+  }
+
+  function syncSharedPetStatus(data) {
+    if (!sharedPet.ready) return;
+    var isAiPage = currentPage === 'codex' || currentPage === 'antigravity';
+    if (!isAiPage) return;
+    var wantPet = currentPage === 'antigravity' ? 'gemini' : 'gpt';
+    if (sharedPet.pet !== wantPet) return;
+
+    var aiStatus = currentPage === 'antigravity'
+      ? ((data.antigravity && data.antigravity.status) || 'idle')
+      : ((data.codex && data.codex.status) || 'idle');
 
     var now = Date.now();
     if (aiStatus === 'working') {
-      if (pf.lastStatus !== 'working') {
-        var workAct = pickAct(pf.acts, ['laptop', 'screen', 'notes', 'think']);
-        if (workAct) postPetCmd(frameEl, 'hold', [workAct]);
-        pf.lastStatus = 'working';
+      if (sharedPet.lastStatus !== 'working') {
+        var workAct = pickAct(sharedPet.acts, ['laptop', 'screen', 'notes', 'think']);
+        if (workAct) postPetCmd('hold', [workAct]);
+        sharedPet.lastStatus = 'working';
       }
       return;
     }
 
     if (aiStatus === 'your_turn') {
-      if (pf.lastStatus !== 'your_turn' || now - pf.lastWaveAt > 18000) {
-        var waitAct = pickAct(pf.acts, ['wave', 'happy', 'jump']);
-        if (waitAct) postPetCmd(frameEl, 'play', [waitAct]);
-        pf.lastStatus = 'your_turn';
-        pf.lastWaveAt = now;
+      if (sharedPet.lastStatus !== 'your_turn' || now - sharedPet.lastWaveAt > 18000) {
+        var waitAct = pickAct(sharedPet.acts, ['wave', 'happy', 'jump']);
+        if (waitAct) postPetCmd('play', [waitAct]);
+        sharedPet.lastStatus = 'your_turn';
+        sharedPet.lastWaveAt = now;
       }
       return;
     }
 
-    // idle: stop holding so auto-idle freely cycles through all 20+ natural motions
-    if (pf.lastStatus !== 'idle') {
-      postPetCmd(frameEl, 'rest', []);
-      pf.lastStatus = 'idle';
+    if (sharedPet.lastStatus !== 'idle') {
+      postPetCmd('rest', []);
+      sharedPet.lastStatus = 'idle';
     }
   }
 
@@ -194,24 +223,24 @@
     if (e.origin !== window.location.origin) return;
     var msg = e.data;
     if (!msg || typeof msg !== 'object' || !msg.aiPet) return;
-    var cFrame = $('codexPetFrame');
-    var aFrame = $('agPetFrame');
-    var role = null;
-    if (cFrame && e.source === cFrame.contentWindow) role = 'codex';
-    else if (aFrame && e.source === aFrame.contentWindow) role = 'antigravity';
-    if (!role) return;
+    var frameEl = $('sharedPetFrame');
+    if (!frameEl || e.source !== frameEl.contentWindow) return;
 
     if (msg.aiPet === 'ready') {
-      petFrames[role].ready = true;
-      petFrames[role].acts = Array.isArray(msg.acts) ? msg.acts : [];
-      petFrames[role].lastStatus = null;
-      if (latestData) renderAI(latestData);
+      sharedPet.ready = true;
+      sharedPet.pet = msg.pet || sharedPet.targetPet;
+      sharedPet.acts = Array.isArray(msg.acts) ? msg.acts : [];
+      sharedPet.lastStatus = null;
+      if (sharedPet.pet !== sharedPet.targetPet) {
+        postPetCmd('switchTo', [sharedPet.targetPet]);
+      } else if (latestData) {
+        syncSharedPetStatus(latestData);
+      }
     } else if (msg.aiPet === 'tap') {
-      // On tap, play a random fun motion so touching feels rich and lively
-      var acts = petFrames[role].acts || [];
+      var acts = sharedPet.acts || [];
       if (acts.length > 0) {
         var act = acts[Math.floor(Math.random() * acts.length)];
-        postPetCmd(role === 'codex' ? cFrame : aFrame, 'play', [act]);
+        postPetCmd('play', [act]);
       }
     }
   });
@@ -249,7 +278,6 @@
     var cQuota = codex.quota || {};
     renderRemainingBar($('codexP1Label'), $('codexP1Val'), $('codexP1Bar'), $('codexP1Reset'), cQuota.primary, '5H 剩余', 'codex-bar');
     renderRemainingBar($('codexP2Label'), $('codexP2Val'), $('codexP2Bar'), $('codexP2Reset'), cQuota.secondary, '7D 剩余', 'codex-bar-soft');
-    syncPetBehavior('codex', $('codexPetFrame'), cSt);
 
     // Antigravity
     $('cardAg').className = 'split-left lg-surface state-' + aSt;
@@ -267,7 +295,7 @@
     var aQuota = ag.quota || {};
     renderRemainingBar($('agP1Label'), $('agP1Val'), $('agP1Bar'), $('agP1Reset'), aQuota.primary, '5H 剩余', 'ag-bar');
     renderRemainingBar($('agP2Label'), $('agP2Val'), $('agP2Bar'), $('agP2Reset'), aQuota.secondary, '7D 剩余', 'ag-bar');
-    syncPetBehavior('antigravity', $('agPetFrame'), aSt);
+    syncSharedPetStatus(data);
   }
 
   function renderSpotify(data) {
