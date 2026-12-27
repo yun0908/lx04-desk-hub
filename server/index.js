@@ -1,0 +1,406 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { loadConfig, saveConfig } = require('./config');
+const { collectCodexStatus } = require('./collectors/codex');
+const { collectAntigravityStatus, pushAntigravityState } = require('./collectors/antigravity');
+const { collectSpotifyStatus, controlSpotify } = require('./collectors/spotify');
+const { syncIdleScreen, setScreenPower } = require('./collectors/idle');
+
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon'
+};
+
+const sseClients = new Set();
+let manualPageLock = null; // { page: 'ai'|'spotify'|'clock', expiresAt: number }
+let latestState = null;
+
+function getLocalIp() {
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name]) {
+      if (net.family === 'IPv4' && !net.internal) {
+        return net.address;
+      }
+    }
+  }
+  return '127.0.0.1';
+}
+
+function buildDemoState(config) {
+  const now = Date.now();
+  const scenario = (config.demoMode && config.demoMode.scenario) || 'working';
+  const isYourTurn = scenario === 'your_turn';
+  const isWorking = scenario === 'working';
+  const isSpotify = scenario === 'spotify';
+
+  const codex = {
+    installed: true,
+    status: isYourTurn ? 'your_turn' : isWorking ? 'working' : 'idle',
+    summary: isYourTurn
+      ? '重构已完成，等待你确认是否应用 diff'
+      : isWorking
+      ? '正在编写 LX04 WebView 适配与单元测试...'
+      : '空闲待命中',
+    elapsedSec: isWorking ? 42 : 0,
+    updatedAt: now,
+    activities: [
+      { state: isYourTurn ? 'warn' : isWorking ? 'active' : 'done', text: isYourTurn ? '等待确认应用补丁' : isWorking ? '编辑 styles.css' : '任务已完成', time: '16:34' },
+      { state: 'done', text: '运行语法与接口检查', time: '16:33' },
+      { state: 'done', text: '读取本地会话日志', time: '16:31' }
+    ],
+    quota: {
+      available: true,
+      limitId: 'codex',
+      primary: {
+        label: '5小时额度',
+        usedPercent: 28,
+        windowMinutes: 300,
+        resetsAtMs: now + 3 * 3600 * 1000 + 24 * 60 * 1000
+      },
+      secondary: {
+        label: '7天周额度',
+        usedPercent: 46,
+        windowMinutes: 10080,
+        resetsAtMs: now + 3 * 86400 * 1000 + 7 * 3600 * 1000
+      }
+    }
+  };
+
+  const antigravity = {
+    installed: true,
+    source: 'demo',
+    status: isWorking ? 'working' : isYourTurn ? 'your_turn' : 'idle',
+    summary: isYourTurn
+      ? '等待你的确认：是否开始部署脚本？'
+      : isWorking
+      ? '正在分析跨平台 Spotify SMTC 采集逻辑'
+      : '今日已完成 6 个会话',
+    activeCount: isWorking ? 1 : 0,
+    todayConversations: 6,
+    elapsedSec: isWorking ? 19 : 0,
+    updatedAt: now,
+    activities: [
+      { state: isYourTurn ? 'warn' : isWorking ? 'active' : 'done', text: isYourTurn ? '等待确认下一步' : isWorking ? '优化液态玻璃排版' : 'LX04 桌搭项目', time: '16:34' },
+      { state: 'done', text: '对接 Spotify SMTC', time: '16:28' },
+      { state: 'done', text: '验证 Codex 额度接口', time: '16:12' }
+    ],
+    quota: {
+      available: true,
+      mode: 'configured',
+      label: '今日会话 / 额度',
+      usedPercent: 35,
+      resetsAtMs: now + 11 * 3600 * 1000 + 18 * 60 * 1000
+    }
+  };
+
+  const secInSong = Math.floor((now / 1000) % 45);
+  const spotify = {
+    running: true,
+    playing: isSpotify || isWorking,
+    state: isSpotify || isWorking ? 'playing' : 'paused',
+    title: 'Midnight City (Demo)',
+    artist: 'M83',
+    album: "Hurry Up, We're Dreaming",
+    artworkUrl: '',
+    durationSec: 243,
+    positionSec: secInSong,
+    lyrics: {
+      loading: false,
+      synced: [
+        { time: 0, text: 'Waiting in a car' },
+        { time: 6, text: 'Waiting for a ride in the dark' },
+        { time: 12, text: 'The night city grows' },
+        { time: 18, text: 'Look and see her eyes, they glow' },
+        { time: 24, text: 'Waiting in a car' },
+        { time: 30, text: 'Waiting for a ride in the dark' },
+        { time: 36, text: 'Drinking in the lounge' },
+        { time: 41, text: 'Following the neon signs' }
+      ],
+      plain: []
+    }
+  };
+
+  return { codex, antigravity, spotify };
+}
+
+function decideActivePage(config, codex, antigravity, spotify) {
+  const now = Date.now();
+  if (manualPageLock && now < manualPageLock.expiresAt) {
+    return { page: manualPageLock.page, reason: 'manual_lock' };
+  }
+  manualPageLock = null;
+
+  const sw = config.autoSwitch || {};
+  if (sw.enabled) {
+    if (sw.onYourTurn) {
+      if (codex.status === 'your_turn') return { page: 'codex', reason: 'your_turn' };
+      if (antigravity.status === 'your_turn') return { page: 'antigravity', reason: 'your_turn' };
+    }
+    if (sw.onRunning) {
+      if (codex.status === 'working') return { page: 'codex', reason: 'ai_working' };
+      if (antigravity.status === 'working') return { page: 'antigravity', reason: 'ai_working' };
+    }
+    if (sw.onSpotifyPlaying && spotify.playing) {
+      return { page: 'spotify', reason: 'spotify_playing' };
+    }
+  }
+
+  return { page: 'clock', reason: 'idle_default' };
+}
+
+function isNightNow(config) {
+  const nm = config.nightMode || {};
+  if (!nm.enabled) return { active: false, mode: 'none' };
+  const hour = new Date().getHours();
+  const start = Number(nm.startHour);
+  const end = Number(nm.endHour);
+  const inRange = start > end ? hour >= start || hour < end : hour >= start && hour < end;
+  return { active: inRange, mode: inRange ? nm.mode || 'dim' : 'none' };
+}
+
+async function pollAll() {
+  const config = loadConfig();
+  let codex;
+  let antigravity;
+  let spotify;
+
+  if (config.demoMode && config.demoMode.enabled) {
+    const demo = buildDemoState(config);
+    codex = demo.codex;
+    antigravity = demo.antigravity;
+    spotify = demo.spotify;
+  } else {
+    const [agRes, spRes] = await Promise.all([
+      collectAntigravityStatus(config),
+      collectSpotifyStatus()
+    ]);
+    codex = collectCodexStatus();
+    antigravity = agRes;
+    spotify = spRes;
+  }
+
+  const routing = decideActivePage(config, codex, antigravity, spotify);
+  const night = isNightNow(config);
+  const idleSleep = await syncIdleScreen(config);
+
+  latestState = {
+    serverTimeMs: Date.now(),
+    platform: process.platform,
+    localIp: getLocalIp(),
+    port: config.port,
+    activePage: routing.page,
+    pageReason: routing.reason,
+    nightMode: night,
+    idleSleep,
+    config,
+    codex,
+    antigravity,
+    spotify
+  };
+
+  broadcast(latestState);
+}
+
+function broadcast(payload) {
+  const msg = `data: ${JSON.stringify(payload)}\n\n`;
+  for (const res of sseClients) {
+    try {
+      res.write(msg);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 256 * 1024) {
+        req.destroy();
+        reject(new Error('Body too large'));
+      }
+    });
+    req.on('end', () => {
+      if (!body) return resolve({});
+      try {
+        resolve(JSON.parse(body));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
+}
+
+function sendJson(res, statusCode, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store'
+  });
+  res.end(body);
+}
+
+function serveStatic(res, relPath) {
+  const safePath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
+  const fullPath = path.join(PUBLIC_DIR, safePath);
+  if (!fullPath.startsWith(PUBLIC_DIR) || !fs.existsSync(fullPath)) {
+    res.writeHead(404);
+    res.end('Not Found');
+    return;
+  }
+  const ext = path.extname(fullPath);
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Cache-Control': 'no-cache'
+  });
+  fs.createReadStream(fullPath).pipe(res);
+}
+
+const server = http.createServer(async (req, res) => {
+  const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const pathname = urlObj.pathname;
+
+  if (pathname === '/api/events') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+      'Access-Control-Allow-Origin': '*'
+    });
+    sseClients.add(res);
+    if (latestState) {
+      res.write(`data: ${JSON.stringify(latestState)}\n\n`);
+    }
+    req.on('close', () => sseClients.delete(res));
+    return;
+  }
+
+  if (pathname === '/api/state' && req.method === 'GET') {
+    if (!latestState) await pollAll();
+    sendJson(res, 200, latestState);
+    return;
+  }
+
+  if (pathname === '/api/config' && req.method === 'GET') {
+    sendJson(res, 200, loadConfig());
+    return;
+  }
+
+  if (pathname === '/api/config' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const updated = saveConfig(body);
+      await pollAll();
+      sendJson(res, 200, { ok: true, config: updated });
+    } catch (e) {
+      sendJson(res, 400, { ok: false, error: e.message });
+    }
+    return;
+  }
+
+  if (pathname === '/api/page' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      if (body.page === 'auto') {
+        manualPageLock = null;
+      } else if (['codex', 'antigravity', 'spotify', 'clock', 'pomo'].includes(body.page)) {
+        const lockSec = Number(body.lockSec) || 600;
+        manualPageLock = { page: body.page, expiresAt: Date.now() + lockSec * 1000 };
+      }
+      // Instant broadcast without blocking on slow collectors (osascript/etc.)
+      if (latestState) {
+        const routing = decideActivePage(loadConfig(), latestState.codex, latestState.antigravity, latestState.spotify);
+        latestState.activePage = routing.page;
+        latestState.pageReason = routing.reason;
+        broadcast(latestState);
+      }
+      sendJson(res, 200, { ok: true, manualPageLock });
+    } catch (e) {
+      sendJson(res, 400, { ok: false, error: e.message });
+    }
+    return;
+  }
+
+  if (pathname === '/api/spotify/control' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const ok = await controlSpotify(body.action);
+      setTimeout(() => pollAll().catch(() => {}), 300);
+      sendJson(res, 200, { ok });
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: e.message });
+    }
+    return;
+  }
+
+  if (pathname === '/api/screen' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const cfg = loadConfig();
+      const target = (cfg.idleSleep && cfg.idleSleep.adbTarget) || '192.168.1.90:5555';
+      const ok = await setScreenPower(target, body.action === 'sleep' ? 'sleep' : 'wake');
+      sendJson(res, 200, { ok });
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: e.message });
+    }
+    return;
+  }
+
+  if (pathname === '/api/hook/antigravity' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      pushAntigravityState(body);
+      await pollAll();
+      sendJson(res, 200, { ok: true });
+    } catch (e) {
+      sendJson(res, 400, { ok: false, error: e.message });
+    }
+    return;
+  }
+
+  if (pathname === '/' || pathname === '/index.html') {
+    serveStatic(res, 'index.html');
+    return;
+  }
+
+  if (pathname === '/settings' || pathname === '/settings.html') {
+    serveStatic(res, 'settings.html');
+    return;
+  }
+
+  serveStatic(res, pathname.slice(1));
+});
+
+const config = loadConfig();
+const PORT = Number(process.env.PORT) || config.port || 3780;
+
+server.listen(PORT, '0.0.0.0', () => {
+  const ip = getLocalIp();
+  console.log('');
+  console.log('======================================================');
+  console.log('  LX04 Desk Hub 已启动 (macOS / Windows 跨平台版)');
+  console.log('------------------------------------------------------');
+  console.log(`  触屏工作台 (800x480): http://127.0.0.1:${PORT}/`);
+  console.log(`  电脑控制中心 & 预览 : http://127.0.0.1:${PORT}/settings`);
+  console.log(`  局域网音箱访问地址  : http://${ip}:${PORT}/`);
+  console.log('======================================================');
+  console.log('');
+  pollAll().catch(() => {});
+  setInterval(() => {
+    pollAll().catch(() => {});
+  }, 1500);
+});

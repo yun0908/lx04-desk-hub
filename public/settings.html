@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LX04 Desk Hub · 控制中心</title>
+  <link rel="stylesheet" href="/settings.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="hdr">
+      <div>
+        <h1>LX04 Desk Hub 控制中心</h1>
+        <p class="sub">macOS / Windows 跨平台桌面工作台 · 800×480 实时预览与遥控</p>
+      </div>
+      <div class="hdr-links">
+        <a class="btn-link" href="/" target="_blank">单独打开 800×480 页面</a>
+      </div>
+    </header>
+
+    <div class="layout">
+      <!-- Left: Live LX04 800x480 Simulator -->
+      <section class="preview-col">
+        <div class="device-bezel">
+          <div class="bezel-top">
+            <span class="bezel-label">小米小爱触屏音箱 LX04 · 800 × 480 实机预览</span>
+            <span class="bezel-status" id="liveBadge">连接中...</span>
+          </div>
+          <div class="iframe-wrap">
+            <iframe id="previewFrame" src="/" width="800" height="480" frameborder="0"></iframe>
+          </div>
+        </div>
+
+        <div class="card remote-card">
+          <h3>实时遥控切页</h3>
+          <div class="btn-row">
+            <button class="btn" data-jump="codex">Codex</button>
+            <button class="btn" data-jump="antigravity">Antigravity</button>
+            <button class="btn" data-jump="spotify">黑胶歌词</button>
+            <button class="btn" data-jump="clock">时钟</button>
+            <button class="btn" data-jump="pomo">专注</button>
+            <button class="btn accent" data-jump="auto">恢复自动</button>
+          </div>
+          <div class="urls-box" id="urlsBox">
+            <div>USB ADB 模式：<code>http://127.0.0.1:3780/</code></div>
+            <div>局域网 Wi-Fi：<code id="lanUrl">获取中...</code></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Settings Form -->
+      <section class="controls-col">
+        <div class="card">
+          <h3>演示模式（快速预览各种状态）</h3>
+          <label class="toggle-row">
+            <span>开启模拟演示数据</span>
+            <input type="checkbox" id="demoEnabled">
+          </label>
+          <div class="field-row">
+            <span>演示场景</span>
+            <select id="demoScenario">
+              <option value="working">Codex + Antigravity 运行中</option>
+              <option value="your_turn">YOUR TURN 等待确认高亮</option>
+              <option value="spotify">Spotify 黑胶歌词播放</option>
+              <option value="idle">空闲（翻页时钟）</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>智能自动切屏策略</h3>
+          <label class="toggle-row">
+            <span>启用自动切屏</span>
+            <input type="checkbox" id="swEnabled">
+          </label>
+          <label class="toggle-row">
+            <span>AI 等待确认（Your Turn）强制高亮切屏</span>
+            <input type="checkbox" id="swYourTurn">
+          </label>
+          <label class="toggle-row">
+            <span>AI 任务开跑自动切回工作台</span>
+            <input type="checkbox" id="swRunning">
+          </label>
+          <label class="toggle-row">
+            <span>Spotify 播放时自动切到黑胶歌词</span>
+            <input type="checkbox" id="swSpotify">
+          </label>
+        </div>
+
+        <div class="card">
+          <h3>轮播与夜间熄屏</h3>
+          <label class="toggle-row">
+            <span>空闲时自动轮播页面</span>
+            <input type="checkbox" id="carouselEnabled">
+          </label>
+          <div class="field-row">
+            <span>轮播间隔（秒）</span>
+            <input type="number" id="carouselSec" min="5" max="300" value="20">
+          </div>
+          <hr class="sep">
+          <label class="toggle-row">
+            <span>启用夜间模式</span>
+            <input type="checkbox" id="nightEnabled">
+          </label>
+          <div class="field-row">
+            <span>时间段（小时）</span>
+            <div class="inline-inputs">
+              <input type="number" id="nightStart" min="0" max="23" value="23"> 至
+              <input type="number" id="nightEnd" min="0" max="23" value="7">
+            </div>
+          </div>
+          <div class="field-row">
+            <span>夜间样式</span>
+            <select id="nightMode">
+              <option value="dim">极暗时钟</option>
+              <option value="blackout">纯黑熄屏</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>鼠标联动自动亮屏 / 息屏</h3>
+          <label class="toggle-row">
+            <span>键鼠操作自动亮屏 · 无操作自动息屏</span>
+            <input type="checkbox" id="idleEnabled">
+          </label>
+          <div class="field-row">
+            <span>无操作息屏时间（分钟）</span>
+            <input type="number" id="idleMin" min="1" max="120" value="5">
+          </div>
+          <div class="field-row">
+            <span>音箱无线 ADB 地址</span>
+            <input type="text" id="idleAdbTarget" value="192.168.1.90:5555" style="width:170px;background:rgba(0,0,0,0.45);color:#f5f5f7;border:1px solid rgba(255,255,255,0.14);border-radius:10px;padding:6px 10px;font-size:13px;">
+          </div>
+          <div class="btn-row" style="margin-top:8px;">
+            <button class="btn" id="btnScreenWake">立即亮屏</button>
+            <button class="btn" id="btnScreenSleep">立即息屏</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Antigravity 额度校准（可选）</h3>
+          <p class="hint">Antigravity 本地默认统计今日会话活跃度；如想显示精确百分比与重置时间，可在此手动校准。</p>
+          <div class="field-row">
+            <span>已用百分比 (0-100，留空自动)</span>
+            <input type="number" id="agQuotaPct" min="0" max="100" placeholder="留空则按会话估算">
+          </div>
+          <div class="field-row">
+            <span>下次重置时间 (可选)</span>
+            <input type="datetime-local" id="agQuotaReset">
+          </div>
+        </div>
+
+        <div class="save-bar">
+          <button class="btn primary full" id="btnSave">保存并实时同步到 LX04</button>
+          <span class="save-msg" id="saveMsg"></span>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="/settings.js"></script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=800, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>LX04 Desk Hub</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- Fast single-pass SDF Bevel Lens Refraction Filter (3x faster on LX04 MT8167 GPU) -->
+  <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
+    <defs>
+      <filter id="kyant-lens" x="0%" y="0%" width="100%" height="100%">
+        <feImage id="lensMapImg" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="lensMap" />
+        <feDisplacementMap in="SourceGraphic" in2="lensMap" scale="22" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
+
+  <div id="stage" class="stage">
+    <!-- Custom Wallpaper behind Liquid Glass -->
+    <div class="ambient-bg" aria-hidden="true">
+      <img class="wallpaper-img" src="/wallpaper.jpg" alt="" />
+      <div class="wallpaper-scrim"></div>
+    </div>
+
+    <!-- Floating Liquid Glass Pill Top Bar -->
+    <header class="topbar">
+      <div class="nav-tabs lg-pill" id="navTabs">
+        <button class="tab-btn active" data-page="codex">
+          <span class="dot" id="dotCodex"></span>Codex
+        </button>
+        <button class="tab-btn" data-page="antigravity">
+          <span class="dot" id="dotAg"></span>AG
+        </button>
+        <button class="tab-btn" data-page="spotify">
+          <span class="dot" id="dotSpotify"></span>音乐
+        </button>
+        <button class="tab-btn" data-page="clock">
+          <span class="dot" id="dotClock"></span>时钟
+        </button>
+        <button class="tab-btn" data-page="pomo">
+          <span class="dot" id="dotPomo"></span>专注
+        </button>
+      </div>
+      <div class="topbar-right">
+        <span class="route-pill lg-pill" id="routePill" title="点击恢复自动">自动</span>
+        <span class="mini-clock" id="miniClock">--:--</span>
+      </div>
+    </header>
+
+    <!-- Main 800x428 content area -->
+    <main class="pages" id="pages">
+      <!-- PAGE 1A: CODEX (Dedicated Left-Right Layout) -->
+      <section class="page active" id="page-codex">
+        <div class="split-layout">
+          <div class="split-left lg-surface" id="cardCodex">
+            <div class="hero-top">
+              <div class="brand-wrap">
+                <span class="brand-accent codex-accent"></span>
+                <span class="brand-name">Codex</span>
+              </div>
+              <span class="status-pill idle" id="codexPill">空闲</span>
+            </div>
+
+            <div class="activity-feed" id="codexFeed"></div>
+
+            <div class="hero-bottom">
+              <div class="hero-label" id="codexTimerLabel">12月27日 · 周日</div>
+              <div class="hero-timer" id="codexElapsed">--:--</div>
+            </div>
+          </div>
+
+          <div class="split-right lg-surface">
+            <div class="quota-panel">
+              <div class="quota-head">
+                <div class="quota-meta">
+                  <span class="q-tag" id="codexP1Label">5H</span>
+                  <span class="q-reset" id="codexP1Reset">--</span>
+                </div>
+                <div class="q-val" id="codexP1Val">--</div>
+              </div>
+              <div class="bar-track"><div class="bar-fill codex-bar" id="codexP1Bar"></div></div>
+            </div>
+
+            <div class="panel-divider"></div>
+
+            <div class="quota-panel">
+              <div class="quota-head">
+                <div class="quota-meta">
+                  <span class="q-tag" id="codexP2Label">7D</span>
+                  <span class="q-reset" id="codexP2Reset">--</span>
+                </div>
+                <div class="q-val" id="codexP2Val">--</div>
+              </div>
+              <div class="bar-track"><div class="bar-fill codex-bar-soft" id="codexP2Bar"></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 1B: ANTIGRAVITY (Dedicated Left-Right Layout) -->
+      <section class="page" id="page-antigravity">
+        <div class="split-layout">
+          <div class="split-left lg-surface" id="cardAg">
+            <div class="hero-top">
+              <div class="brand-wrap">
+                <span class="brand-accent ag-accent"></span>
+                <span class="brand-name">Antigravity</span>
+              </div>
+              <span class="status-pill idle" id="agPill">空闲</span>
+            </div>
+
+            <div class="activity-feed" id="agFeed"></div>
+
+            <div class="hero-bottom">
+              <div class="hero-label" id="agTimerLabel">12月27日 · 周日</div>
+              <div class="hero-timer" id="agElapsed">--:--</div>
+            </div>
+          </div>
+
+          <div class="split-right lg-surface">
+            <div class="quota-panel">
+              <div class="quota-head">
+                <div class="quota-meta">
+                  <span class="q-tag" id="agStatLabel">SESSIONS</span>
+                  <span class="q-reset">今日</span>
+                </div>
+                <div class="q-val" id="agMeta">0</div>
+              </div>
+            </div>
+
+            <div class="panel-divider"></div>
+
+            <div class="quota-panel">
+              <div class="quota-head">
+                <div class="quota-meta">
+                  <span class="q-tag" id="agQLabel">TODAY</span>
+                  <span class="q-reset" id="agQReset">--</span>
+                </div>
+                <div class="q-val" id="agQVal">--</div>
+              </div>
+              <div class="bar-track"><div class="bar-fill ag-bar" id="agQBar"></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 2: SPOTIFY VINYL LYRICS STAGE -->
+      <section class="page" id="page-spotify">
+        <div class="spotify-wrap lg-surface" id="spotifyWrap">
+          <div class="vinyl-col">
+            <div class="vinyl-stage">
+              <div class="tonearm" id="tonearm"></div>
+              <div class="vinyl-disc" id="vinylDisc">
+                <div class="vinyl-grooves"></div>
+                <div class="vinyl-label" id="vinylLabel">
+                  <img id="albumArt" class="album-art" alt="" />
+                  <div class="vinyl-fallback" id="vinylFallback">♪</div>
+                </div>
+                <div class="vinyl-hole"></div>
+              </div>
+            </div>
+            <div class="sp-controls lg-pill">
+              <button class="ctrl-btn" id="btnPrev" aria-label="Previous">&#9664;&#9664;</button>
+              <button class="ctrl-btn primary" id="btnPlayPause" aria-label="Play/Pause">&#9654;</button>
+              <button class="ctrl-btn" id="btnNext" aria-label="Next">&#9654;&#9654;</button>
+            </div>
+          </div>
+
+          <div class="lyrics-col">
+            <div class="track-header">
+              <div class="track-title" id="trackTitle">未播放</div>
+              <div class="track-artist" id="trackArtist">Spotify</div>
+            </div>
+
+            <div class="lyrics-box" id="lyricsBox">
+              <div class="lyric-line near">等待播放</div>
+            </div>
+
+            <div class="sp-progress-wrap">
+              <span class="time-txt" id="spCurTime">0:00</span>
+              <div class="sp-bar-track">
+                <div class="sp-bar-fill" id="spBarFill"></div>
+              </div>
+              <span class="time-txt right" id="spDurTime">0:00</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 3: FULL-BLEED LIQUID GLASS CLOCK (No cramped right sidebar) -->
+      <section class="page" id="page-clock">
+        <div class="clock-hero">
+          <div class="date-line" id="dateLine">12月27日 · 周日</div>
+          <div class="flip-row">
+            <div class="flip-card lg-surface">
+              <span class="flip-num" id="flipH">00</span>
+              <div class="flip-split"></div>
+            </div>
+            <div class="flip-colon">:</div>
+            <div class="flip-card lg-surface">
+              <span class="flip-num" id="flipM">00</span>
+              <div class="flip-split"></div>
+              <span class="flip-sec-badge" id="flipS">00</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 4: DEDICATED FULL-BLEED POMODORO -->
+      <section class="page" id="page-pomo">
+        <div class="pomo-hero lg-surface">
+          <div class="pomo-presets">
+            <button class="preset-btn active" data-min="25">25m</button>
+            <button class="preset-btn" data-min="5">5m</button>
+            <button class="preset-btn" data-min="15">15m</button>
+          </div>
+
+          <div class="pomo-timer" id="pomoTimer">25:00</div>
+
+          <div class="pomo-bar-track">
+            <div class="pomo-bar-fill" id="pomoBarFill"></div>
+          </div>
+
+          <div class="pomo-actions">
+            <button class="pomo-btn start" id="pomoToggle">开始专注</button>
+            <button class="pomo-btn reset" id="pomoReset" aria-label="Reset">&#8635;</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Night overlay -->
+    <div class="night-overlay" id="nightOverlay">
+      <div class="night-clock" id="nightClock">--:--</div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

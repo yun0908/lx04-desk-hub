@@ -1,0 +1,12 @@
+{
+  "name": "lx04-desk-hub",
+  "version": "1.0.0",
+  "description": "Cross-platform (macOS + Windows) desktop workbench for Xiaomi LX04 touchscreen speaker: Codex & Antigravity monitor, Spotify vinyl lyrics stage, flip clock & Pomodoro.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
