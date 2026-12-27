@@ -179,28 +179,36 @@ function normalizeQuota(rateLimits) {
     };
   }
 
+  const now = Date.now();
   const fmt = (bucket, fallbackLabel) => {
     if (!bucket) return null;
     const resetsAtSec = typeof bucket.resets_at === 'number' ? bucket.resets_at : null;
+    const resetsAtMs = resetsAtSec ? resetsAtSec * 1000 : null;
+    const expired = Boolean(resetsAtMs && now >= resetsAtMs);
     const windowMin = typeof bucket.window_minutes === 'number' ? bucket.window_minutes : null;
     let label = fallbackLabel;
-    if (windowMin === 300) label = '5小时额度';
-    else if (windowMin === 10080) label = '7天周额度';
-    else if (windowMin) label = `${Math.round(windowMin / 60)}h 额度`;
+    if (windowMin === 300) label = '5H 剩余';
+    else if (windowMin === 10080) label = '7D 剩余';
+    else if (windowMin) label = `${Math.round(windowMin / 60)}h 剩余`;
+
+    const usedPercent = expired ? 0 : (typeof bucket.used_percent === 'number' ? bucket.used_percent : 0);
+    const remainingPercent = Math.max(0, Math.min(100, 100 - usedPercent));
 
     return {
       label,
-      usedPercent: typeof bucket.used_percent === 'number' ? bucket.used_percent : 0,
+      usedPercent,
+      remainingPercent,
+      expired,
       windowMinutes: windowMin,
-      resetsAtMs: resetsAtSec ? resetsAtSec * 1000 : null
+      resetsAtMs: expired ? null : resetsAtMs
     };
   };
 
   return {
     available: Boolean(rateLimits.primary || rateLimits.secondary),
     limitId: rateLimits.limit_id || 'codex',
-    primary: fmt(rateLimits.primary, '5小时额度'),
-    secondary: fmt(rateLimits.secondary, '7天周额度')
+    primary: fmt(rateLimits.primary, '5H 剩余'),
+    secondary: fmt(rateLimits.secondary, '7D 剩余')
   };
 }
 

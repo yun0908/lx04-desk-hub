@@ -139,15 +139,24 @@
         </div>
 
         <div class="card">
-          <h3>Antigravity 额度校准（可选）</h3>
-          <p class="hint">Antigravity 本地默认统计今日会话活跃度；如想显示精确百分比与重置时间，可在此手动校准。</p>
+          <h3>Antigravity 额度与刷新时间校准</h3>
+          <p class="hint">每分钟自动读取本机 Antigravity 的 Gemini 额度。某个周期无法读取时，优先使用 POST /api/hook/antigravity 推送的值，其次使用下方的手动校准值。</p>
           <div class="field-row">
-            <span>已用百分比 (0-100，留空自动)</span>
-            <input type="number" id="agQuotaPct" min="0" max="100" placeholder="留空则按会话估算">
+            <span>5小时剩余额度 (%)</span>
+            <input type="number" id="agP1Pct" min="0" max="100" placeholder="0-100">
           </div>
           <div class="field-row">
-            <span>下次重置时间 (可选)</span>
-            <input type="datetime-local" id="agQuotaReset">
+            <span>5小时额度刷新时间</span>
+            <input type="datetime-local" id="agP1Reset">
+          </div>
+          <hr class="sep">
+          <div class="field-row">
+            <span>7天周额度剩余 (%)</span>
+            <input type="number" id="agP2Pct" min="0" max="100" placeholder="0-100">
+          </div>
+          <div class="field-row">
+            <span>周额度刷新时间</span>
+            <input type="datetime-local" id="agP2Reset">
           </div>
         </div>
 

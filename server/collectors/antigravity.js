@@ -3,7 +3,13 @@ const path = require('path');
 const os = require('os');
 const http = require('http');
 
-const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+const AG_DIR = path.join(os.homedir(), '.gemini', 'antigravity');
+const BRAIN_DIR = path.join(AG_DIR, 'brain');
+const DAEMON_DIR = path.join(AG_DIR, 'daemon');
+const QUOTA_INTERVAL_MS = 60_000;
+const QUOTA_TIMEOUT_MS = 12_000;
+const PRIMARY_LABEL = '5H 剩余';
+const SECONDARY_LABEL = '7D 剩余';
 const RUNNING_WINDOW_MS = 25 * 1000; // recent transcript write within 25s
 const YOUR_TURN_WINDOW_MS = 2 * 60 * 1000; // 2 min after agent finishes
 
@@ -11,6 +17,10 @@ let lastKnownRunningIds = new Set();
 let recentCompletedAt = 0;
 let recentCompletedTitle = '';
 let manualPushState = null;
+let manualPushQuota = null;
+let liveQuota = null;
+let nextQuotaCheckAt = 0;
+let quotaRefreshing = false;
 
 function formatShortTime(tsMs) {
   if (!tsMs) return '';
@@ -77,7 +87,7 @@ function postJson(address, csrfToken, method, body) {
   });
 }
 
-function collectFromBrainFilesystem(config) {
+function collectFromBrainFilesystem() {
   const now = Date.now();
   if (!fs.existsSync(BRAIN_DIR)) {
     return {
@@ -88,8 +98,7 @@ function collectFromBrainFilesystem(config) {
       activeCount: 0,
       todayConversations: 0,
       elapsedSec: 0,
-      updatedAt: null,
-      quota: buildQuotaInfo(config, 0)
+      updatedAt: null
     };
   }
 
@@ -136,8 +145,7 @@ function collectFromBrainFilesystem(config) {
       activeCount: 0,
       todayConversations: todayCount,
       elapsedSec: 0,
-      updatedAt: null,
-      quota: buildQuotaInfo(config, todayCount)
+      updatedAt: null
     };
   }
 
@@ -183,50 +191,164 @@ function collectFromBrainFilesystem(config) {
     activeCount: status === 'working' ? 1 : 0,
     todayConversations: todayCount,
     elapsedSec: status === 'working' ? Math.floor(ageMs / 1000) : 0,
-    updatedAt: latestConv.mtimeMs,
-    quota: buildQuotaInfo(config, todayCount)
+    updatedAt: latestConv.mtimeMs
   };
 }
 
-function buildQuotaInfo(config, todayConversations) {
-  const agCfg = (config && config.antigravity) || {};
-  const hasManualQuota = typeof agCfg.quotaUsedPercent === 'number' && !Number.isNaN(agCfg.quotaUsedPercent);
-  const resetAtMs = agCfg.quotaResetAt ? Date.parse(agCfg.quotaResetAt) : null;
-
-  if (hasManualQuota) {
-    return {
-      available: true,
-      mode: 'configured',
-      label: agCfg.quotaWindowLabel || '自定义额度',
-      usedPercent: Math.max(0, Math.min(100, agCfg.quotaUsedPercent)),
-      resetsAtMs: Number.isNaN(resetAtMs) ? null : resetAtMs
-    };
+function findLocalHub() {
+  // Antigravity can leave old hub files behind after restarting.
+  let newest = null;
+  for (const entry of fs.readdirSync(DAEMON_DIR, { withFileTypes: true })) {
+    if (!entry.isFile() || !/^hub_\d+\.json$/.test(entry.name)) continue;
+    const file = path.join(DAEMON_DIR, entry.name);
+    try {
+      const mtime = fs.statSync(file).mtimeMs;
+      if (newest && newest.mtime >= mtime) continue;
+      const { pid, httpPort, csrfToken } = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!Number.isInteger(pid) || pid <= 0 || entry.name !== `hub_${httpPort}.json`) continue;
+      if (!Number.isInteger(httpPort) || httpPort < 1 || httpPort > 65535) continue;
+      if (typeof csrfToken !== 'string' || !/^[!-~]+$/.test(csrfToken)) continue;
+      process.kill(pid, 0); // Check liveness without sending a signal.
+      newest = { httpPort, csrfToken, mtime };
+    } catch {
+      // Ignore stale or partially written discovery records.
+    }
   }
+  if (!newest) throw new Error('未找到运行中的 Antigravity Hub');
+  return newest;
+}
 
-  // Fallback: show daily session activity & next midnight reset countdown
-  const nextMidnight = new Date();
-  nextMidnight.setHours(24, 0, 0, 0);
+function readGeminiBucket(buckets, window, label) {
+  const bucket = buckets.find((b) => b?.bucketId === `gemini-${window}` && b.window === window);
+  if (!bucket || bucket.disabled) return null;
+  const { remainingFraction, resetTime } = bucket;
+  if (!Number.isFinite(remainingFraction) || remainingFraction < 0 || remainingFraction > 1) return null;
+  // A full bucket may have no active reset timer.
+  const resetsAtMs = typeof resetTime === 'string' ? Date.parse(resetTime) : NaN;
+  if (!Number.isFinite(resetsAtMs) && (resetTime != null || remainingFraction !== 1)) return null;
+  return {
+    label,
+    remainingPercent: Math.round(remainingFraction * 10000) / 100,
+    resetsAtMs: Number.isFinite(resetsAtMs) ? resetsAtMs : null
+  };
+}
+
+async function refreshQuota() {
+  if (quotaRefreshing || Date.now() < nextQuotaCheckAt) return;
+  quotaRefreshing = true;
+  try {
+    // Keep the daemon token out of config, which is sent to LAN clients.
+    const { httpPort, csrfToken } = findLocalHub();
+    const url = `http://127.0.0.1:${httpPort}/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`;
+    const res = await fetch(url, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(QUOTA_TIMEOUT_MS),
+      headers: {
+        'Content-Type': 'application/json',
+        'Connect-Protocol-Version': '1',
+        'x-codeium-csrf-token': csrfToken
+      },
+      body: JSON.stringify({ request: {} })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { response } = await res.json();
+    const groups = Array.isArray(response?.groups) ? response.groups : [];
+    const buckets = groups.flatMap((group) => Array.isArray(group?.buckets) ? group.buckets : []);
+    const primary = readGeminiBucket(buckets, '5h', PRIMARY_LABEL);
+    const secondary = readGeminiBucket(buckets, 'weekly', SECONDARY_LABEL);
+    if (!primary && !secondary) throw new Error('未返回有效的 Gemini 额度');
+    if ((!primary && liveQuota?.primary !== null) || (!secondary && liveQuota?.secondary !== null)) {
+      console.warn('[antigravity] 该周期自动额度无效，改用推送或手动校准:', primary ? '7D' : '5H');
+    }
+    liveQuota = { primary, secondary };
+  } catch (err) {
+    if (liveQuota || !nextQuotaCheckAt) {
+      const reason = err instanceof SyntaxError ? '无效的 JSON' : err.message;
+      console.warn('[antigravity] 自动额度不可用，改用推送或手动校准:', reason);
+    }
+    liveQuota = null;
+  } finally {
+    nextQuotaCheckAt = Date.now() + QUOTA_INTERVAL_MS;
+    quotaRefreshing = false;
+  }
+}
+
+function buildQuotaInfo(config) {
+  const agCfg = (config && config.antigravity) || {};
+  const pushed = manualPushQuota || {};
+
+  const parseBucket = (pctVal, resetVal, label) => {
+    const hasPct = typeof pctVal === 'number' && !Number.isNaN(pctVal);
+    const resetMs =
+      typeof resetVal === 'number'
+        ? resetVal
+        : typeof resetVal === 'string' && resetVal
+        ? Date.parse(resetVal)
+        : null;
+    const validResetMs = resetMs && !Number.isNaN(resetMs) ? resetMs : null;
+
+    if (!hasPct && !validResetMs) return null;
+    return {
+      label,
+      remainingPercent: hasPct ? Math.max(0, Math.min(100, pctVal)) : null,
+      resetsAtMs: validResetMs
+    };
+  };
+
+  const pPct = typeof pushed.primaryRemainingPercent === 'number' ? pushed.primaryRemainingPercent : agCfg.primaryRemainingPercent;
+  const pReset = pushed.primaryResetAt || agCfg.primaryResetAt;
+  const sPct = typeof pushed.secondaryRemainingPercent === 'number' ? pushed.secondaryRemainingPercent : agCfg.secondaryRemainingPercent;
+  const sReset = pushed.secondaryResetAt || agCfg.secondaryResetAt;
+
+  const primary = liveQuota?.primary || parseBucket(pPct, pReset, PRIMARY_LABEL);
+  const secondary = liveQuota?.secondary || parseBucket(sPct, sReset, SECONDARY_LABEL);
 
   return {
-    available: true,
-    mode: 'local_activity',
-    label: `今日会话 (${todayConversations})`,
-    usedPercent: Math.min(100, todayConversations * 5),
-    resetsAtMs: nextMidnight.getTime(),
-    note: '官方未公开本地额度接口，显示今日会话活跃度（可在 /settings 手动校准）'
+    available: Boolean(primary || secondary),
+    primary,
+    secondary
   };
 }
 
 function pushAntigravityState(payload) {
-  manualPushState = {
-    status: payload.status || 'idle',
-    summary: payload.summary || 'Antigravity',
-    updatedAt: Date.now(),
-    expiresAt: Date.now() + (payload.ttlSec ? payload.ttlSec * 1000 : 120000)
-  };
+  if (payload.status || payload.summary) {
+    manualPushState = {
+      status: payload.status || 'idle',
+      summary: payload.summary || 'Antigravity',
+      updatedAt: Date.now(),
+      expiresAt: Date.now() + (payload.ttlSec ? payload.ttlSec * 1000 : 120000)
+    };
+  }
+  if (
+    typeof payload.primaryRemainingPercent === 'number' ||
+    typeof payload.secondaryRemainingPercent === 'number' ||
+    payload.primaryResetAt ||
+    payload.secondaryResetAt
+  ) {
+    manualPushQuota = Object.assign({}, manualPushQuota || {}, {
+      primaryRemainingPercent:
+        typeof payload.primaryRemainingPercent === 'number'
+          ? payload.primaryRemainingPercent
+          : manualPushQuota && manualPushQuota.primaryRemainingPercent,
+      primaryResetAt: payload.primaryResetAt || (manualPushQuota && manualPushQuota.primaryResetAt),
+      secondaryRemainingPercent:
+        typeof payload.secondaryRemainingPercent === 'number'
+          ? payload.secondaryRemainingPercent
+          : manualPushQuota && manualPushQuota.secondaryRemainingPercent,
+      secondaryResetAt: payload.secondaryResetAt || (manualPushQuota && manualPushQuota.secondaryResetAt)
+    });
+  }
 }
 
 async function collectAntigravityStatus(config) {
+  // Quota requests can take several seconds. Keep the 1.5s activity poll responsive.
+  void refreshQuota();
+  const activity = await collectActivity(config);
+  return { ...activity, quota: buildQuotaInfo(config) };
+}
+
+async function collectActivity(config) {
   const now = Date.now();
   if (manualPushState && now < manualPushState.expiresAt) {
     return {
@@ -236,8 +358,7 @@ async function collectAntigravityStatus(config) {
       summary: manualPushState.summary,
       activeCount: manualPushState.status === 'working' ? 1 : 0,
       elapsedSec: Math.floor((now - manualPushState.updatedAt) / 1000),
-      updatedAt: manualPushState.updatedAt,
-      quota: buildQuotaInfo(config, 0)
+      updatedAt: manualPushState.updatedAt
     };
   }
 
@@ -288,8 +409,7 @@ async function collectAntigravityStatus(config) {
           todayConversations: todayCount,
           elapsedSec: Math.max(0, Math.floor((now - updatedMs) / 1000)),
           updatedAt: updatedMs,
-          activities,
-          quota: buildQuotaInfo(config, todayCount)
+          activities
         };
       }
 
@@ -304,8 +424,7 @@ async function collectAntigravityStatus(config) {
           todayConversations: todayCount,
           elapsedSec: 0,
           updatedAt: recentCompletedAt,
-          activities,
-          quota: buildQuotaInfo(config, todayCount)
+          activities
         };
       }
 
@@ -321,15 +440,14 @@ async function collectAntigravityStatus(config) {
         todayConversations: todayCount,
         elapsedSec: 0,
         updatedAt: latest && latest.state && latest.state.updateTime ? Date.parse(latest.state.updateTime) : null,
-        activities,
-        quota: buildQuotaInfo(config, todayCount)
+        activities
       };
     } catch {
       // Fallback to local filesystem inspection
     }
   }
 
-  return collectFromBrainFilesystem(config);
+  return collectFromBrainFilesystem();
 }
 
 module.exports = {

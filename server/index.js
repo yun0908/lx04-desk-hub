@@ -64,14 +64,16 @@ function buildDemoState(config) {
       available: true,
       limitId: 'codex',
       primary: {
-        label: '5小时额度',
+        label: '5H 剩余',
         usedPercent: 28,
+        remainingPercent: 72,
         windowMinutes: 300,
         resetsAtMs: now + 3 * 3600 * 1000 + 24 * 60 * 1000
       },
       secondary: {
-        label: '7天周额度',
+        label: '7D 剩余',
         usedPercent: 46,
+        remainingPercent: 54,
         windowMinutes: 10080,
         resetsAtMs: now + 3 * 86400 * 1000 + 7 * 3600 * 1000
       }
@@ -98,10 +100,16 @@ function buildDemoState(config) {
     ],
     quota: {
       available: true,
-      mode: 'configured',
-      label: '今日会话 / 额度',
-      usedPercent: 35,
-      resetsAtMs: now + 11 * 3600 * 1000 + 18 * 60 * 1000
+      primary: {
+        label: '5H 剩余',
+        remainingPercent: 72,
+        resetsAtMs: now + 3 * 3600 * 1000 + 24 * 60 * 1000
+      },
+      secondary: {
+        label: '7D 剩余',
+        remainingPercent: 64,
+        resetsAtMs: now + 4 * 86400 * 1000 + 6 * 3600 * 1000
+      }
     }
   };
 

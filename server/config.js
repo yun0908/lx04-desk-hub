@@ -36,11 +36,11 @@ const DEFAULT_CONFIG = {
   antigravity: {
     lsAddress: '',
     csrfToken: '',
-    // Optional custom quota tracking (since Antigravity local API does not expose official quota yet)
-    quotaEnabled: true,
-    quotaUsedPercent: null,
-    quotaResetAt: null,
-    quotaWindowLabel: '本地会话估算'
+    // Per-window fallback when neither the local Gemini quota nor a webhook value is available.
+    primaryRemainingPercent: null,
+    primaryResetAt: null,
+    secondaryRemainingPercent: null,
+    secondaryResetAt: null
   },
   demoMode: {
     enabled: false,

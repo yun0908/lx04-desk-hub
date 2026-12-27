@@ -63,7 +63,9 @@
               <span class="status-pill idle" id="codexPill">空闲</span>
             </div>
 
-            <div class="activity-feed" id="codexFeed"></div>
+            <div class="pet-stage" id="codexPetStage" title="点一下互动">
+              <img class="pet-sprite" id="codexPetImg" src="/pets/codex/idle.webp" alt="ChatGPT 白龙娘">
+            </div>
 
             <div class="hero-bottom">
               <div class="hero-label" id="codexTimerLabel">12月27日 · 周日</div>
@@ -75,7 +77,7 @@
             <div class="quota-panel">
               <div class="quota-head">
                 <div class="quota-meta">
-                  <span class="q-tag" id="codexP1Label">5H</span>
+                  <span class="q-tag" id="codexP1Label">5H 剩余</span>
                   <span class="q-reset" id="codexP1Reset">--</span>
                 </div>
                 <div class="q-val" id="codexP1Val">--</div>
@@ -88,7 +90,7 @@
             <div class="quota-panel">
               <div class="quota-head">
                 <div class="quota-meta">
-                  <span class="q-tag" id="codexP2Label">7D</span>
+                  <span class="q-tag" id="codexP2Label">7D 剩余</span>
                   <span class="q-reset" id="codexP2Reset">--</span>
                 </div>
                 <div class="q-val" id="codexP2Val">--</div>
@@ -111,7 +113,9 @@
               <span class="status-pill idle" id="agPill">空闲</span>
             </div>
 
-            <div class="activity-feed" id="agFeed"></div>
+            <div class="pet-stage" id="agPetStage" title="点一下互动">
+              <img class="pet-sprite" id="agPetImg" src="/pets/antigravity/idle.webp" alt="Gemini 星猫娘">
+            </div>
 
             <div class="hero-bottom">
               <div class="hero-label" id="agTimerLabel">12月27日 · 周日</div>
@@ -123,11 +127,12 @@
             <div class="quota-panel">
               <div class="quota-head">
                 <div class="quota-meta">
-                  <span class="q-tag" id="agStatLabel">SESSIONS</span>
-                  <span class="q-reset">今日</span>
+                  <span class="q-tag" id="agP1Label">5H 剩余</span>
+                  <span class="q-reset" id="agP1Reset">--</span>
                 </div>
-                <div class="q-val" id="agMeta">0</div>
+                <div class="q-val" id="agP1Val">--</div>
               </div>
+              <div class="bar-track"><div class="bar-fill ag-bar" id="agP1Bar"></div></div>
             </div>
 
             <div class="panel-divider"></div>
@@ -135,12 +140,12 @@
             <div class="quota-panel">
               <div class="quota-head">
                 <div class="quota-meta">
-                  <span class="q-tag" id="agQLabel">TODAY</span>
-                  <span class="q-reset" id="agQReset">--</span>
+                  <span class="q-tag" id="agP2Label">7D 剩余</span>
+                  <span class="q-reset" id="agP2Reset">--</span>
                 </div>
-                <div class="q-val" id="agQVal">--</div>
+                <div class="q-val" id="agP2Val">--</div>
               </div>
-              <div class="bar-track"><div class="bar-fill ag-bar" id="agQBar"></div></div>
+              <div class="bar-track"><div class="bar-fill ag-bar" id="agP2Bar"></div></div>
             </div>
           </div>
         </div>

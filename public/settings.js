@@ -29,17 +29,26 @@
     $('idleMin').value = cfg.idleSleep && cfg.idleSleep.timeoutSec ? Math.round(cfg.idleSleep.timeoutSec / 60) : 5;
     $('idleAdbTarget').value = (cfg.idleSleep && cfg.idleSleep.adbTarget) || '192.168.1.90:5555';
 
-    if (cfg.antigravity && typeof cfg.antigravity.quotaUsedPercent === 'number') {
-      $('agQuotaPct').value = cfg.antigravity.quotaUsedPercent;
-    }
-    if (cfg.antigravity && cfg.antigravity.quotaResetAt) {
-      $('agQuotaReset').value = cfg.antigravity.quotaResetAt.slice(0, 16);
+    const toLocalInput = (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    if (cfg.antigravity) {
+      if (typeof cfg.antigravity.primaryRemainingPercent === 'number') $('agP1Pct').value = cfg.antigravity.primaryRemainingPercent;
+      if (cfg.antigravity.primaryResetAt) $('agP1Reset').value = toLocalInput(cfg.antigravity.primaryResetAt);
+      if (typeof cfg.antigravity.secondaryRemainingPercent === 'number') $('agP2Pct').value = cfg.antigravity.secondaryRemainingPercent;
+      if (cfg.antigravity.secondaryResetAt) $('agP2Reset').value = toLocalInput(cfg.antigravity.secondaryResetAt);
     }
   }
 
   async function saveSettings() {
-    const pctRaw = $('agQuotaPct').value.trim();
-    const resetRaw = $('agQuotaReset').value.trim();
+    const p1PctRaw = $('agP1Pct').value.trim();
+    const p1ResetRaw = $('agP1Reset').value.trim();
+    const p2PctRaw = $('agP2Pct').value.trim();
+    const p2ResetRaw = $('agP2Reset').value.trim();
 
     const payload = {
       demoMode: {
@@ -68,8 +77,10 @@
         adbTarget: $('idleAdbTarget').value.trim() || '192.168.1.90:5555'
       },
       antigravity: {
-        quotaUsedPercent: pctRaw === '' ? null : Number(pctRaw),
-        quotaResetAt: resetRaw ? new Date(resetRaw).toISOString() : null
+        primaryRemainingPercent: p1PctRaw === '' ? null : Number(p1PctRaw),
+        primaryResetAt: p1ResetRaw ? new Date(p1ResetRaw).toISOString() : null,
+        secondaryRemainingPercent: p2PctRaw === '' ? null : Number(p2PctRaw),
+        secondaryResetAt: p2ResetRaw ? new Date(p2ResetRaw).toISOString() : null
       }
     };
 

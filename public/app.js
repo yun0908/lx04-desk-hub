@@ -96,6 +96,35 @@
     $('dateLine').textContent = (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + weekdays[now.getDay()];
   }
 
+  function formatRefreshTime(targetMs) {
+    if (!targetMs) return '--';
+    var diff = Math.floor((targetMs - Date.now()) / 1000);
+    if (diff <= 0) return '已刷新';
+    var d = new Date(targetMs);
+    var hhmm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    var days = Math.floor(diff / 86400);
+    var hours = Math.floor((diff % 86400) / 3600);
+    var mins = Math.floor((diff % 3600) / 60);
+    if (days > 0) return days + 'd ' + hours + 'h · ' + (d.getMonth() + 1) + '/' + d.getDate();
+    if (hours > 0) return hours + 'h ' + mins + 'm · ' + hhmm;
+    return mins + 'm · ' + hhmm;
+  }
+
+  function renderRemainingBar(labelEl, valEl, barEl, resetEl, bucket, shortTag, colorClass) {
+    labelEl.textContent = shortTag;
+    if (!bucket || typeof bucket.remainingPercent !== 'number') {
+      valEl.textContent = '--';
+      barEl.style.width = '0%';
+      resetEl.textContent = bucket && bucket.resetsAtMs ? formatRefreshTime(bucket.resetsAtMs) : '待校准';
+      return;
+    }
+    var pct = Math.round(bucket.remainingPercent);
+    valEl.textContent = pct + '%';
+    barEl.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    barEl.className = pct <= 15 ? 'bar-fill warn' : 'bar-fill ' + (colorClass || '');
+    resetEl.textContent = bucket.expired ? '满额' : formatRefreshTime(bucket.resetsAtMs);
+  }
+
   function renderQuotaBar(labelEl, valEl, barEl, resetEl, bucket, shortTag, colorClass) {
     labelEl.textContent = shortTag;
     if (!bucket) {
@@ -108,28 +137,57 @@
     valEl.textContent = pct + '%';
     barEl.style.width = Math.max(0, Math.min(100, pct)) + '%';
     barEl.className = pct >= 85 ? 'bar-fill warn' : 'bar-fill ' + (colorClass || '');
-    resetEl.textContent = formatCompactCountdown(bucket.resetsAtMs);
+    resetEl.textContent = formatRefreshTime(bucket.resetsAtMs);
   }
 
-  function renderActivityFeed(el, list) {
-    if (!el) return;
-    if (!list || !list.length) {
-      el.innerHTML = '<div class="act-item rank-2"><span class="act-icon done">·</span><span class="act-text">暂无最近动态</span></div>';
-      return;
+  var petState = {
+    codex: { overrideAction: null, overrideUntil: 0, nextAutoAt: Date.now() + 12000 },
+    antigravity: { overrideAction: null, overrideUntil: 0, nextAutoAt: Date.now() + 16000 }
+  };
+
+  function resolvePetAction(role, aiStatus) {
+    var now = Date.now();
+    var ps = petState[role];
+    if (ps.overrideAction && now < ps.overrideUntil) {
+      return ps.overrideAction;
     }
-    var html = '';
-    for (var i = 0; i < Math.min(3, list.length); i++) {
-      var item = list[i];
-      var st = item.state || 'done';
-      var glyph = st === 'active' ? '●' : st === 'warn' ? '●' : '✓';
-      html +=
-        '<div class="act-item rank-' + i + '">' +
-          '<span class="act-icon ' + st + '">' + glyph + '</span>' +
-          '<span class="act-text">' + escapeHtml(item.text || '') + '</span>' +
-          (item.time ? '<span class="act-time">' + escapeHtml(item.time) + '</span>' : '') +
-        '</div>';
+    ps.overrideAction = null;
+
+    if (aiStatus === 'working') return 'running';
+    if (aiStatus === 'your_turn') return 'waiting';
+
+    // When idle, periodically play a lively waving or jumping gesture
+    if (now >= ps.nextAutoAt) {
+      var gesture = Math.random() < 0.5 ? 'waving' : 'jumping';
+      ps.overrideAction = gesture;
+      ps.overrideUntil = now + 3400;
+      ps.nextAutoAt = now + 15000 + Math.floor(Math.random() * 8000);
+      return gesture;
     }
-    el.innerHTML = html;
+    return 'idle';
+  }
+
+  function updatePetSprite(role, imgEl, aiStatus) {
+    if (!imgEl) return;
+    var action = resolvePetAction(role, aiStatus);
+    if (imgEl.getAttribute('data-action') !== action) {
+      imgEl.setAttribute('data-action', action);
+      imgEl.src = '/pets/' + role + '/' + action + '.webp';
+    }
+  }
+
+  function triggerPetGesture(role, imgEl) {
+    var ps = petState[role];
+    var actions = ['waving', 'jumping'];
+    var cur = imgEl ? imgEl.getAttribute('data-action') : '';
+    var next = cur === 'waving' ? 'jumping' : (cur === 'jumping' ? 'waving' : actions[Math.floor(Math.random() * actions.length)]);
+    ps.overrideAction = next;
+    ps.overrideUntil = Date.now() + 3600;
+    ps.nextAutoAt = Date.now() + 18000;
+    if (imgEl) {
+      imgEl.setAttribute('data-action', next);
+      imgEl.src = '/pets/' + role + '/' + next + '.webp';
+    }
   }
 
   function renderAI(data) {
@@ -163,9 +221,9 @@
     }
 
     var cQuota = codex.quota || {};
-    renderQuotaBar($('codexP1Label'), $('codexP1Val'), $('codexP1Bar'), $('codexP1Reset'), cQuota.primary, '5H', 'codex-bar');
-    renderQuotaBar($('codexP2Label'), $('codexP2Val'), $('codexP2Bar'), $('codexP2Reset'), cQuota.secondary, '7D', 'codex-bar-soft');
-    renderActivityFeed($('codexFeed'), codex.activities);
+    renderRemainingBar($('codexP1Label'), $('codexP1Val'), $('codexP1Bar'), $('codexP1Reset'), cQuota.primary, '5H 剩余', 'codex-bar');
+    renderRemainingBar($('codexP2Label'), $('codexP2Val'), $('codexP2Bar'), $('codexP2Reset'), cQuota.secondary, '7D 剩余', 'codex-bar-soft');
+    updatePetSprite('codex', $('codexPetImg'), cSt);
 
     // Antigravity
     $('cardAg').className = 'split-left lg-surface state-' + aSt;
@@ -180,13 +238,10 @@
       $('agTimerLabel').className = 'hero-label';
       $('agElapsed').textContent = nowTimeStr;
     }
-    $('agStatLabel').textContent = 'SESSIONS';
-    $('agMeta').textContent = String(ag.todayConversations || 0);
-
     var aQuota = ag.quota || {};
-    var agTag = aQuota.mode === 'configured' ? 'QUOTA' : 'TODAY';
-    renderQuotaBar($('agQLabel'), $('agQVal'), $('agQBar'), $('agQReset'), aQuota.available ? aQuota : null, agTag, 'ag-bar');
-    renderActivityFeed($('agFeed'), ag.activities);
+    renderRemainingBar($('agP1Label'), $('agP1Val'), $('agP1Bar'), $('agP1Reset'), aQuota.primary, '5H 剩余', 'ag-bar');
+    renderRemainingBar($('agP2Label'), $('agP2Val'), $('agP2Bar'), $('agP2Reset'), aQuota.secondary, '7D 剩余', 'ag-bar');
+    updatePetSprite('antigravity', $('agPetImg'), aSt);
   }
 
   function renderSpotify(data) {
@@ -539,6 +594,16 @@
 
   initLiquidLensFilter();
   bindEvents();
+  if ($('codexPetStage')) {
+    $('codexPetStage').addEventListener('click', function () {
+      triggerPetGesture('codex', $('codexPetImg'));
+    });
+  }
+  if ($('agPetStage')) {
+    $('agPetStage').addEventListener('click', function () {
+      triggerPetGesture('antigravity', $('agPetImg'));
+    });
+  }
   renderClock();
   renderPomodoro();
   connectSSE();
