@@ -232,9 +232,25 @@ async function fetchNeteaseLyrics(title, artist) {
     { Referer: 'https://music.163.com/' }
   );
   const rawLrc = lrcRes && lrcRes.lrc && lrcRes.lrc.lyric ? lrcRes.lrc.lyric : '';
+  const rawTLrc = lrcRes && lrcRes.tlyric && lrcRes.tlyric.lyric ? lrcRes.tlyric.lyric : '';
   if (!rawLrc) return null;
   const synced = parseLrc(rawLrc);
   if (synced.length > 0) {
+    if (rawTLrc) {
+      const tSynced = parseLrc(rawTLrc);
+      for (const item of synced) {
+        let best = null;
+        let bestDiff = 0.6;
+        for (const t of tSynced) {
+          const diff = Math.abs(t.time - item.time);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            best = t.text;
+          }
+        }
+        if (best && best !== item.text) item.trans = best;
+      }
+    }
     return { synced, plain: [], instrumental: false, source: 'netease' };
   }
   const plain = rawLrc.split('\n').map((s) => s.trim()).filter(Boolean);

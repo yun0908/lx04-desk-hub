@@ -28,6 +28,9 @@
     $('idleEnabled').checked = cfg.idleSleep ? Boolean(cfg.idleSleep.enabled) : true;
     $('idleMin').value = cfg.idleSleep && cfg.idleSleep.timeoutSec ? Math.round(cfg.idleSleep.timeoutSec / 60) : 5;
     $('idleAdbTarget').value = (cfg.idleSleep && cfg.idleSleep.adbTarget) || '192.168.1.90:5555';
+    if (state.idleSleep && $('adbStatusText')) {
+      $('adbStatusText').textContent = `连接状态：${state.idleSleep.adbMessage || state.idleSleep.adbStatus || '未知'}`;
+    }
 
     const toLocalInput = (iso) => {
       if (!iso) return '';
@@ -111,6 +114,15 @@
       body: JSON.stringify({ action: 'sleep' })
     });
   });
+  if ($('btnBringFront')) {
+    $('btnBringFront').addEventListener('click', async () => {
+      await fetch('/api/screen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'foreground' })
+      });
+    });
+  }
 
   // Instant toggle for demo mode & scenario
   $('demoEnabled').addEventListener('change', saveSettings);

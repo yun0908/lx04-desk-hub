@@ -1,4 +1,5 @@
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -26,16 +27,86 @@ const sseClients = new Set();
 let manualPageLock = null; // { page: 'ai'|'spotify'|'clock', expiresAt: number }
 let latestState = null;
 
+// In-memory LRU cache for proxied album artwork (enables CORS-free WebGL Kawarp textures over USB reverse)
+const artworkCache = new Map();
+const MAX_ARTWORK_CACHE = 8;
+
+function fetchBinaryWithRedirects(urlStr, depth = 0) {
+  return new Promise((resolve, reject) => {
+    if (depth > 4) return reject(new Error('Too many redirects'));
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch {
+      return reject(new Error('Invalid URL'));
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return reject(new Error('Unsupported protocol'));
+    }
+    const client = parsed.protocol === 'https:' ? https : http;
+    const req = client.get(
+      urlStr,
+      {
+        timeout: 6000,
+        headers: { 'User-Agent': 'lx04-desk-hub/1.0' }
+      },
+      (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          const nextUrl = new URL(res.headers.location, urlStr).toString();
+          fetchBinaryWithRedirects(nextUrl, depth + 1).then(resolve, reject);
+          return;
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error(`HTTP ${res.statusCode}`));
+        }
+        const chunks = [];
+        let total = 0;
+        res.on('data', (c) => {
+          total += c.length;
+          if (total > 4 * 1024 * 1024) {
+            req.destroy();
+            return;
+          }
+          chunks.push(c);
+        });
+        res.on('end', () => {
+          resolve({
+            contentType: res.headers['content-type'] || 'image/jpeg',
+            buffer: Buffer.concat(chunks)
+          });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error('Timeout'));
+    });
+  });
+}
+
 function getLocalIp() {
   const nets = os.networkInterfaces();
+  const candidates = [];
   for (const name of Object.keys(nets)) {
+    // Skip virtual/tunnel/AirDrop/direct-ethernet links
+    if (/^(lo|utun|awdl|llw|bridge|gif|stf|anpi|ap|docker|veth|vmnet)/i.test(name)) continue;
     for (const net of nets[name]) {
-      if (net.family === 'IPv4' && !net.internal) {
-        return net.address;
-      }
+      if (net.family !== 'IPv4' || net.internal) continue;
+      const addr = net.address;
+      if (addr.startsWith('169.254.') || addr.startsWith('198.18.') || addr.startsWith('10.10.10.')) continue;
+      let score = 0;
+      if (name === 'en1') score += 50; // macOS Wi-Fi primary
+      if (addr.startsWith('192.168.')) score += 30;
+      else if (addr.startsWith('172.')) score += 20;
+      else if (addr.startsWith('10.')) score += 10;
+      candidates.push({ addr, score });
     }
   }
-  return '127.0.0.1';
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates.length > 0 ? candidates[0].addr : '127.0.0.1';
 }
 
 function buildDemoState(config) {
@@ -201,12 +272,13 @@ async function pollAll() {
 
   const routing = decideActivePage(config, codex, antigravity, spotify);
   const night = isNightNow(config);
-  const idleSleep = await syncIdleScreen(config);
+  const localIp = getLocalIp();
+  const idleSleep = await syncIdleScreen(config, { localIp, port: config.port });
 
   latestState = {
     serverTimeMs: Date.now(),
     platform: process.platform,
-    localIp: getLocalIp(),
+    localIp,
     port: config.port,
     activePage: routing.page,
     pageReason: routing.reason,
@@ -344,6 +416,43 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/api/artwork' && req.method === 'GET') {
+    const rawUrl = urlObj.searchParams.get('url') || '';
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+      res.writeHead(400);
+      res.end('Bad URL');
+      return;
+    }
+    const cached = artworkCache.get(rawUrl);
+    if (cached) {
+      res.writeHead(200, {
+        'Content-Type': cached.contentType,
+        'Cache-Control': 'public, max-age=86400',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.end(cached.buffer);
+      return;
+    }
+    try {
+      const fetched = await fetchBinaryWithRedirects(rawUrl);
+      if (artworkCache.size >= MAX_ARTWORK_CACHE) {
+        const firstKey = artworkCache.keys().next().value;
+        artworkCache.delete(firstKey);
+      }
+      artworkCache.set(rawUrl, fetched);
+      res.writeHead(200, {
+        'Content-Type': fetched.contentType,
+        'Cache-Control': 'public, max-age=86400',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.end(fetched.buffer);
+    } catch {
+      res.writeHead(502);
+      res.end('Artwork fetch failed');
+    }
+    return;
+  }
+
   if (pathname === '/api/spotify/control' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req);
@@ -361,7 +470,8 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const cfg = loadConfig();
       const target = (cfg.idleSleep && cfg.idleSleep.adbTarget) || '192.168.1.90:5555';
-      const ok = await setScreenPower(target, body.action === 'sleep' ? 'sleep' : 'wake');
+      const action = body.action === 'sleep' ? 'sleep' : body.action === 'foreground' ? 'foreground' : 'wake';
+      const ok = await setScreenPower(target, action, cfg);
       sendJson(res, 200, { ok });
     } catch (e) {
       sendJson(res, 500, { ok: false, error: e.message });

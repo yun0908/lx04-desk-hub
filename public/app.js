@@ -10,10 +10,27 @@
   var spotifyPosAt = 0;
   var spotifyPlaying = false;
 
+  // Kawarp + Xiaomi YU7 Skyline Lyrics state
+  var kawarp = null;
+  var lastKawarpArtUrl = '';
+  var lastLyricIdx = -999;
+  var lastReelSig = '';
+  var reelItems = [];
+  var reelCenters = [];
+  var skyControlsTimer = null;
+  var skyRafId = null;
+  var lastSkyRafTick = 0;
+
   // Pomodoro state
   var pomoTotalSec = 25 * 60;
   var pomoRemainSec = 25 * 60;
   var pomoRunning = false;
+  var POMO_CIRCUMFERENCE = 2 * Math.PI * 112;
+
+  // 3D Mechanical Flip Clock & Immersive Topbar state
+  var lastFlipH = '';
+  var lastFlipM = '';
+  var immersiveHideTimer = null;
 
   function $(id) {
     return document.getElementById(id);
@@ -62,7 +79,10 @@
     for (var i = 0; i < pages.length; i++) {
       var p = pages[i];
       var el = $('page-' + p);
-      if (el) el.className = p === page ? 'page active' : 'page';
+      if (el) {
+        var baseCls = p === 'spotify' ? 'page page-skyline' : 'page';
+        el.className = p === page ? baseCls + ' active' : baseCls;
+      }
     }
     var btns = document.querySelectorAll('.tab-btn');
     for (var j = 0; j < btns.length; j++) {
@@ -70,6 +90,35 @@
       btns[j].className = bp === page ? 'tab-btn active' : 'tab-btn';
     }
     syncSharedPetPage();
+    syncKawarpPage();
+    syncImmersiveTopbar(true);
+  }
+
+  function setTopbarHidden(hidden) {
+    var tb = $('topbar');
+    var pg = $('pages');
+    if (tb) tb.className = hidden ? 'topbar immersive-hidden' : 'topbar';
+    if (pg) pg.className = (hidden && currentPage === 'clock') ? 'pages immersive-center' : 'pages';
+  }
+
+  function syncImmersiveTopbar(showNow) {
+    if (immersiveHideTimer) {
+      clearTimeout(immersiveHideTimer);
+      immersiveHideTimer = null;
+    }
+    var isImmersive = currentPage === 'clock' || currentPage === 'spotify';
+    if (!isImmersive) {
+      setTopbarHidden(false);
+      return;
+    }
+    if (showNow) {
+      setTopbarHidden(false);
+    }
+    immersiveHideTimer = setTimeout(function () {
+      if (currentPage === 'clock' || currentPage === 'spotify') {
+        setTopbarHidden(true);
+      }
+    }, 4500);
   }
 
   function postJson(url, body, cb) {
@@ -82,19 +131,60 @@
     xhr.send(JSON.stringify(body || {}));
   }
 
+  function updateFlipDigit(prefix, oldVal, newVal) {
+    var topEl = $(prefix + 'Top');
+    var botEl = $(prefix + 'Bot');
+    var leafTop = $(prefix + 'LeafTop');
+    var leafBot = $(prefix + 'LeafBot');
+    var card = $(prefix === 'flipH' ? 'flipCardH' : 'flipCardM');
+    if (!topEl || !botEl) return;
+
+    if (!oldVal || oldVal === newVal || !card || !leafTop || !leafBot) {
+      topEl.textContent = newVal;
+      botEl.textContent = newVal;
+      if (leafTop) leafTop.textContent = newVal;
+      if (leafBot) leafBot.textContent = newVal;
+      return;
+    }
+
+    // True 3D split-flap sequence: top static shows newVal, leafTop folds oldVal down, leafBot unfolds newVal
+    topEl.textContent = newVal;
+    botEl.textContent = oldVal;
+    leafTop.textContent = oldVal;
+    leafBot.textContent = newVal;
+
+    card.className = 'flip-card lg-surface';
+    void card.offsetWidth;
+    card.className = 'flip-card lg-surface flipping';
+
+    setTimeout(function () {
+      botEl.textContent = newVal;
+      card.className = 'flip-card lg-surface';
+    }, 540);
+  }
+
   function renderClock() {
     var now = new Date();
     var hh = pad2(now.getHours());
     var mm = pad2(now.getMinutes());
     var ss = pad2(now.getSeconds());
     var weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    var dateStr = (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + weekdays[now.getDay()];
 
     $('miniClock').textContent = hh + ':' + mm;
     $('nightClock').textContent = hh + ':' + mm;
-    $('flipH').textContent = hh;
-    $('flipM').textContent = mm;
+    if ($('nightDate')) $('nightDate').textContent = dateStr;
+    $('dateLine').textContent = dateStr;
     $('flipS').textContent = ss;
-    $('dateLine').textContent = (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + weekdays[now.getDay()];
+
+    if (hh !== lastFlipH) {
+      updateFlipDigit('flipH', lastFlipH, hh);
+      lastFlipH = hh;
+    }
+    if (mm !== lastFlipM) {
+      updateFlipDigit('flipM', lastFlipM, mm);
+      lastFlipM = mm;
+    }
   }
 
   function formatRefreshTime(targetMs) {
@@ -242,13 +332,7 @@
       } else if (latestData) {
         syncSharedPetStatus(latestData);
       }
-      if (!sharedPet.preloadedOther) {
-        sharedPet.preloadedOther = true;
-        var other = sharedPet.pet === 'gpt' ? 'gemini' : 'gpt';
-        setTimeout(function () {
-          postPetCmd('preload', [other]);
-        }, 2200);
-      }
+      // Single-pet memory mode for 1GB RAM LX04: do not preload a second WebGL rig in background
     } else if (msg.aiPet === 'tap') {
       var acts = sharedPet.acts || [];
       if (acts.length > 0) {
@@ -311,6 +395,270 @@
     syncSharedPetStatus(data);
   }
 
+  /* ================= KAWARP + XIAOMI YU7 SKYLINE LYRICS ENGINE ================= */
+  function initKawarp() {
+    if (kawarp || !window.Kawarp) return;
+    var canvas = $('kawarpCanvas');
+    if (!canvas) return;
+    try {
+      kawarp = new window.Kawarp(canvas, {
+        warpIntensity: 0.96,
+        blurPasses: 8,
+        animationSpeed: 1.15,
+        transitionDuration: 1100,
+        saturation: 1.75,
+        tintColor: [0.05, 0.07, 0.14],
+        tintIntensity: 0.22,
+        dithering: 0.01,
+        scale: 1.08,
+        fpsCap: 16
+      });
+      kawarp.loadGradient(['#0b1535', '#1f3b7c', '#2b1d5e', '#0d1b3e'], 135);
+    } catch (e) {
+      kawarp = null;
+    }
+  }
+
+  function applySkyAccent(rgb) {
+    var val = (rgb && rgb.length === 3) ? (rgb[0] + ', ' + rgb[1] + ', ' + rgb[2]) : '120, 185, 255';
+    var st = $('skyStage');
+    if (st) st.style.setProperty('--sky-accent', val);
+    var glow = $('skyHorizonGlow');
+    if (glow) glow.style.setProperty('--sky-accent', val);
+  }
+
+  function startSkyRafLoop() {
+    if (skyRafId != null) return;
+    lastSkyRafTick = 0;
+    function tick(now) {
+      if (currentPage !== 'spotify') {
+        skyRafId = null;
+        return;
+      }
+      skyRafId = requestAnimationFrame(tick);
+      if (now - lastSkyRafTick < 60) return; // smooth ~16Hz timeline check synced to vsync
+      lastSkyRafTick = now;
+      renderSpotifyTimeline();
+    }
+    skyRafId = requestAnimationFrame(tick);
+  }
+
+  function stopSkyRafLoop() {
+    if (skyRafId != null) {
+      cancelAnimationFrame(skyRafId);
+      skyRafId = null;
+    }
+  }
+
+  function syncKawarpPage() {
+    var bgLayer = $('kawarpBgLayer');
+    var ambBg = $('ambientRoom') || document.querySelector('.ambient-bg');
+    var isMusic = currentPage === 'spotify';
+    if (bgLayer) {
+      bgLayer.className = isMusic ? 'kawarp-bg-layer active' : 'kawarp-bg-layer';
+    }
+    if (ambBg) {
+      var themeCls = 'theme-' + (currentPage || 'codex');
+      ambBg.className = isMusic ? 'ambient-bg music-hidden' : ('ambient-bg ' + themeCls);
+    }
+    if (isMusic) {
+      initKawarp();
+      if (kawarp) {
+        kawarp.start();
+        kawarp.renderFrame();
+      }
+      startSkyRafLoop();
+      // Re-measure reel once visible so centering is exact
+      if (reelItems.length && lastLyricIdx >= 0) {
+        measureReelCenters();
+        scrollReelTo(lastLyricIdx, true);
+      }
+    } else {
+      if (kawarp) kawarp.stop();
+      stopSkyRafLoop();
+    }
+  }
+
+  function showSkyControlsTemp() {
+    var ctrl = $('skyControls');
+    if (!ctrl) return;
+    ctrl.className = 'sky-controls-float lg-pill visible';
+    if (skyControlsTimer) clearTimeout(skyControlsTimer);
+    skyControlsTimer = setTimeout(function () {
+      ctrl.className = 'sky-controls-float lg-pill';
+    }, 3600);
+  }
+
+  function hashSeed(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = (h * 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  function splitAmbientUnits(text) {
+    if (!text) return [];
+    var cleaned = String(text).replace(/[，。！？、,.!?;:'"()（）\[\]【】~～\-—·]/g, ' ').trim();
+    if (!cleaned) return [];
+    // If mostly CJK, split into 1~2 char aesthetic echoes; otherwise words
+    var hasSpaces = cleaned.indexOf(' ') !== -1;
+    if (hasSpaces && /^[A-Za-z0-9\s']+$/.test(cleaned)) {
+      var words = cleaned.split(/\s+/).filter(function (w) { return w.length >= 2; });
+      return words.slice(0, 6);
+    }
+    var compact = cleaned.replace(/\s+/g, '');
+    var out = [];
+    for (var i = 0; i < compact.length && out.length < 6; i += 2) {
+      out.push(compact.slice(i, i + 2));
+    }
+    return out;
+  }
+
+  function spawnSkyAmbientEchoes(text, lineKey, clearFirst) {
+    var leftWing = $('skyAmbientLeft');
+    var rightWing = $('skyAmbientRight');
+    if (!leftWing || !rightWing) return;
+
+    if (clearFirst) {
+      leftWing.innerHTML = '';
+      rightWing.innerHTML = '';
+    }
+
+    var units = splitAmbientUnits(text);
+    if (!units.length) return;
+
+    var seed = hashSeed(lineKey || text);
+    var slotsLeft = [
+      { lane: 'l0', top: 14, left: 14, size: 42, op: 0.14, rot: -5 },
+      { lane: 'l1', top: 48, left: 22, size: 32, op: 0.18, rot: 4 },
+      { lane: 'l2', top: 76, left: 14, size: 38, op: 0.12, rot: -4 }
+    ];
+    var slotsRight = [
+      { lane: 'r0', top: 16, right: 16, size: 40, op: 0.14, rot: 5 },
+      { lane: 'r1', top: 48, right: 20, size: 44, op: 0.12, rot: -5 },
+      { lane: 'r2', top: 74, right: 16, size: 32, op: 0.18, rot: 5 }
+    ];
+
+    function mountOne(container, unit, slot, idx, isRight) {
+      // Replace any existing echo in the same lane so glyphs never overlap!
+      var prev = container.querySelector('[data-lane="' + slot.lane + '"]');
+      if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+
+      var el = document.createElement('span');
+      el.className = 'sky-echo-glyph';
+      el.setAttribute('data-lane', slot.lane);
+      el.textContent = unit;
+      var jitterTop = ((seed >> (idx * 3)) % 7) - 3;
+      var jitterRot = ((seed >> (idx * 2 + 1)) % 5) - 2;
+      el.style.top = Math.max(6, Math.min(80, slot.top + jitterTop)) + '%';
+      if (isRight) el.style.right = slot.right + 'px';
+      else el.style.left = slot.left + 'px';
+      el.style.fontSize = slot.size + 'px';
+      el.style.setProperty('--op', String(slot.op));
+      el.style.setProperty('--rot', (slot.rot + jitterRot) + 'deg');
+      el.style.setProperty('--delay', (idx * 0.14) + 's');
+      el.style.setProperty('--dur', (4.4 + (idx % 3) * 0.6) + 's');
+      el.style.setProperty('--dx', (isRight ? -8 : 8) + 'px');
+      el.style.setProperty('--dx2', (isRight ? -15 : 15) + 'px');
+      container.appendChild(el);
+      setTimeout(function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }, 6000);
+    }
+
+    // Spawn at most 2 left + 2 right non-overlapping echoes per line
+    var count = Math.min(units.length, 4);
+    var laneOffset = seed % 3;
+    for (var i = 0; i < count; i++) {
+      var laneIdx = (Math.floor(i / 2) + laneOffset) % 3;
+      if (i % 2 === 0) {
+        mountOne(leftWing, units[i], slotsLeft[laneIdx], i, false);
+      } else {
+        mountOne(rightWing, units[i], slotsRight[laneIdx], i, true);
+      }
+    }
+  }
+
+  function fontClassForLine(text) {
+    var len = (text || '').length;
+    var isAscii = /^[\x00-\x7F]+$/.test(text || '');
+    var effLen = isAscii ? Math.round(len * 0.56) : len;
+    if (effLen <= 12) return 'sky-reel-main';
+    if (effLen <= 22) return 'sky-reel-main sz-md';
+    return 'sky-reel-main sz-sm';
+  }
+
+  function buildLyricReel(lines, sig) {
+    var track = $('skyReelTrack');
+    if (!track) return;
+    lastReelSig = sig;
+    lastLyricIdx = -999;
+    track.innerHTML = '';
+    reelItems = [];
+    reelCenters = [];
+
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < lines.length; i++) {
+      var item = lines[i];
+      var row = document.createElement('div');
+      row.className = 'sky-reel-item is-far';
+      var mainEl = document.createElement('div');
+      mainEl.className = fontClassForLine(item.text);
+      mainEl.textContent = item.text;
+      row.appendChild(mainEl);
+      if (item.trans) {
+        var transEl = document.createElement('div');
+        transEl.className = 'sky-reel-trans';
+        transEl.textContent = item.trans;
+        row.appendChild(transEl);
+      }
+      frag.appendChild(row);
+      reelItems.push(row);
+    }
+    track.appendChild(frag);
+    measureReelCenters();
+  }
+
+  function measureReelCenters() {
+    reelCenters = [];
+    for (var i = 0; i < reelItems.length; i++) {
+      var el = reelItems[i];
+      reelCenters.push(el.offsetTop + el.offsetHeight * 0.5);
+    }
+  }
+
+  function scrollReelTo(idx, instant) {
+    var track = $('skyReelTrack');
+    var viewport = $('skyReelViewport');
+    if (!track || !viewport || idx < 0 || idx >= reelItems.length) return;
+    if (!reelCenters.length || reelCenters[idx] === 0) {
+      measureReelCenters();
+    }
+    var vpH = viewport.clientHeight || 344;
+    var targetY = Math.round(vpH * 0.5 - (reelCenters[idx] || 0));
+
+    for (var i = 0; i < reelItems.length; i++) {
+      var cls = 'sky-reel-item is-far';
+      if (i === idx) cls = 'sky-reel-item is-active';
+      else if (i === idx - 1) cls = 'sky-reel-item is-prev';
+      else if (i === idx + 1) cls = 'sky-reel-item is-next';
+      if (reelItems[i].className !== cls) reelItems[i].className = cls;
+    }
+
+    if (instant) {
+      track.className = 'sky-reel-track instant';
+      track.style.transform = 'translate3d(0,' + targetY + 'px,0)';
+      track.style.webkitTransform = 'translate3d(0,' + targetY + 'px,0)';
+      void track.offsetHeight;
+      track.className = 'sky-reel-track';
+    } else {
+      track.style.transform = 'translate3d(0,' + targetY + 'px,0)';
+      track.style.webkitTransform = 'translate3d(0,' + targetY + 'px,0)';
+    }
+  }
+
   function renderSpotify(data) {
     var sp = data.spotify || {};
     spotifyPlaying = Boolean(sp.playing);
@@ -318,33 +666,75 @@
     spotifyPosAt = Date.now();
 
     $('dotSpotify').className = spotifyPlaying ? 'dot playing' : 'dot';
-    $('vinylDisc').className = spotifyPlaying ? 'vinyl-disc playing' : 'vinyl-disc';
-    $('tonearm').className = spotifyPlaying ? 'tonearm playing' : 'tonearm';
     $('btnPlayPause').innerHTML = spotifyPlaying ? '&#10074;&#10074;' : '&#9654;';
+    var eq = $('skyEq');
+    if (eq) eq.className = spotifyPlaying ? 'sky-eq playing' : 'sky-eq';
 
     var title = sp.title || '未播放';
     var artist = sp.artist || 'Spotify';
     $('trackTitle').textContent = title;
     $('trackArtist').textContent = artist;
+    if ($('introTitle')) $('introTitle').textContent = sp.title ? title : '等待播放';
+    if ($('introArtist')) $('introArtist').textContent = sp.title ? artist : 'Spotify · YU7 天际歌词';
 
     var key = title + '|' + artist;
     if (key !== lastTrackKey) {
       lastTrackKey = key;
-      var img = $('albumArt');
-      var fb = $('vinylFallback');
-      if (sp.artworkUrl) {
-        img.onload = function () {
-          img.className = 'album-art loaded';
-          fb.style.display = 'none';
+      lastLyricIdx = -999;
+      lastReelSig = '';
+      reelItems = [];
+      reelCenters = [];
+      var track = $('skyReelTrack');
+      if (track) track.innerHTML = '';
+
+      var proxiedArt = sp.artworkUrl ? ('/api/artwork?url=' + encodeURIComponent(sp.artworkUrl)) : '';
+      var miniImg = $('albumArt');
+      var miniFb = $('vinylFallback');
+      var introImg = $('introAlbumArt');
+      var introFb = $('introArtFallback');
+
+      if (proxiedArt) {
+        var onOk = function () {
+          miniImg.className = 'sky-mini-art loaded';
+          miniFb.style.display = 'none';
+          if (introImg) introImg.className = 'sky-intro-art loaded';
+          if (introFb) introFb.style.display = 'none';
         };
-        img.onerror = function () {
-          img.className = 'album-art';
-          fb.style.display = 'block';
+        var onErr = function () {
+          miniImg.className = 'sky-mini-art';
+          miniFb.style.display = 'block';
+          if (introImg) introImg.className = 'sky-intro-art';
+          if (introFb) introFb.style.display = 'block';
         };
-        img.src = sp.artworkUrl;
+        miniImg.onload = onOk;
+        miniImg.onerror = onErr;
+        miniImg.src = proxiedArt;
+        if (introImg) introImg.src = proxiedArt;
+
+        if (proxiedArt !== lastKawarpArtUrl) {
+          lastKawarpArtUrl = proxiedArt;
+          initKawarp();
+          if (kawarp) {
+            kawarp.loadImage(proxiedArt, function (err, accent) {
+              if (!err && accent) applySkyAccent(accent);
+            });
+          }
+        }
       } else {
-        img.className = 'album-art';
-        fb.style.display = 'block';
+        miniImg.className = 'sky-mini-art';
+        miniFb.style.display = 'block';
+        if (introImg) introImg.className = 'sky-intro-art';
+        if (introFb) introFb.style.display = 'block';
+        if (lastKawarpArtUrl !== '__gradient__') {
+          lastKawarpArtUrl = '__gradient__';
+          initKawarp();
+          if (kawarp) kawarp.loadGradient(['#0b1535', '#1f3b7c', '#2b1d5e', '#0d1b3e'], 135);
+          applySkyAccent([120, 185, 255]);
+        }
+      }
+
+      if (sp.title) {
+        spawnSkyAmbientEchoes(title + ' ' + artist, 'track|' + key, true);
       }
     }
 
@@ -365,45 +755,82 @@
     $('spDurTime').textContent = formatDuration(dur);
     $('spBarFill').style.width = dur > 0 ? Math.min(100, (pos / dur) * 100) + '%' : '0%';
 
-    var box = $('lyricsBox');
+    var introHero = $('skyIntroHero');
+    var stack = $('skyLyricsStack');
+    if (!introHero || !stack) return;
+
     var lyrics = sp.lyrics || {};
     var synced = lyrics.synced || [];
     var plain = lyrics.plain || [];
 
     if (!sp.title) {
-      box.innerHTML = '<div class="lyric-line near">等待播放</div>';
+      introHero.className = 'sky-intro-hero';
+      stack.className = 'sky-lyrics-stack';
       return;
     }
-    if (lyrics.loading) {
-      box.innerHTML = '<div class="lyric-line near">匹配歌词...</div>';
-      return;
-    }
-    // Only 3 large lines for crisp readability on 4-inch screen
+
     if (synced.length > 0) {
+      var firstTime = synced[0].time || 0;
+      if (pos + 0.35 < firstTime) {
+        introHero.className = 'sky-intro-hero';
+        stack.className = 'sky-lyrics-stack';
+        lastLyricIdx = -1;
+        return;
+      }
+
       var idx = 0;
       for (var i = 0; i < synced.length; i++) {
         if (synced[i].time <= pos + 0.35) idx = i;
         else break;
       }
-      var start = Math.max(0, idx - 1);
-      var end = Math.min(synced.length, start + 3);
-      var html = '';
-      for (var j = start; j < end; j++) {
-        var cls = j === idx ? 'lyric-line active' : 'lyric-line near';
-        html += '<div class="' + cls + '">' + escapeHtml(synced[j].text) + '</div>';
+
+      var wasHidden = stack.className.indexOf('visible') === -1;
+      introHero.className = 'sky-intro-hero hidden';
+      stack.className = 'sky-lyrics-stack visible';
+
+      var sig = lastTrackKey + '|S|' + synced.length + '|' + (synced[0].text || '');
+      var rebuilt = false;
+      if (sig !== lastReelSig) {
+        buildLyricReel(synced, sig);
+        rebuilt = true;
+      } else if (wasHidden) {
+        measureReelCenters();
       }
-      box.innerHTML = html;
+
+      if (idx !== lastLyricIdx) {
+        var instant = rebuilt || wasHidden || lastLyricIdx < 0 || Math.abs(idx - lastLyricIdx) > 3;
+        lastLyricIdx = idx;
+        scrollReelTo(idx, instant);
+        var echoText = synced[idx].text;
+        var echoKey = lastTrackKey + '|' + idx;
+        // Stagger ambient glyph spawn 320ms after slide start so GPU stays 100% dedicated to 60fps lyric glide
+        setTimeout(function () {
+          if (currentPage === 'spotify' && lastLyricIdx === idx) {
+            spawnSkyAmbientEchoes(echoText, echoKey, false);
+          }
+        }, 320);
+      }
       return;
     }
+
     if (plain.length > 0) {
-      var pHtml = '';
-      for (var k = 0; k < Math.min(3, plain.length); k++) {
-        pHtml += '<div class="lyric-line ' + (k === 1 ? 'active' : 'near') + '">' + escapeHtml(plain[k]) + '</div>';
+      introHero.className = 'sky-intro-hero hidden';
+      stack.className = 'sky-lyrics-stack visible';
+      var plainSig = lastTrackKey + '|P|' + plain.length;
+      if (plainSig !== lastReelSig) {
+        var mapped = [];
+        for (var k = 0; k < Math.min(plain.length, 30); k++) {
+          mapped.push({ text: plain[k] });
+        }
+        buildLyricReel(mapped, plainSig);
+        lastLyricIdx = 0;
+        scrollReelTo(0, true);
       }
-      box.innerHTML = pHtml;
       return;
     }
-    box.innerHTML = '<div class="lyric-line near">暂无同步歌词</div>';
+
+    introHero.className = 'sky-intro-hero';
+    stack.className = 'sky-lyrics-stack';
   }
 
   function escapeHtml(str) {
@@ -417,7 +844,8 @@
     var nm = data.nightMode || {};
     var ov = $('nightOverlay');
     if (nm.active && Date.now() > nightWakeUntil) {
-      ov.className = nm.mode === 'blackout' ? 'night-overlay blackout' : 'night-overlay dim';
+      var mode = nm.mode === 'blackout' ? 'blackout' : (nm.mode === 'standby_red' ? 'standby_red' : 'dim');
+      ov.className = 'night-overlay ' + mode;
     } else {
       ov.className = 'night-overlay';
     }
@@ -458,12 +886,41 @@
     }, sec * 1000);
   }
 
+  function initPomoDialTicks() {
+    var g = $('pomoTicks');
+    if (!g || g.children.length > 0) return;
+    var ns = 'http://www.w3.org/2000/svg';
+    for (var i = 0; i < 60; i++) {
+      var angle = (i * 6) * Math.PI / 180;
+      var isMajor = i % 5 === 0;
+      var rOuter = 132;
+      var rInner = isMajor ? 123 : 127;
+      var line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', (140 + Math.cos(angle) * rInner).toFixed(1));
+      line.setAttribute('y1', (140 + Math.sin(angle) * rInner).toFixed(1));
+      line.setAttribute('x2', (140 + Math.cos(angle) * rOuter).toFixed(1));
+      line.setAttribute('y2', (140 + Math.sin(angle) * rOuter).toFixed(1));
+      line.setAttribute('class', isMajor ? 'pomo-tick major' : 'pomo-tick');
+      g.appendChild(line);
+    }
+  }
+
   function renderPomodoro() {
     $('pomoTimer').textContent = formatDuration(pomoRemainSec);
-    var pct = pomoTotalSec > 0 ? (pomoRemainSec / pomoTotalSec) * 100 : 0;
-    $('pomoBarFill').style.width = pct + '%';
+    var ratio = pomoTotalSec > 0 ? Math.max(0, Math.min(1, pomoRemainSec / pomoTotalSec)) : 0;
+    var arc = $('pomoRingArc');
+    if (arc) {
+      arc.style.strokeDasharray = POMO_CIRCUMFERENCE.toFixed(2);
+      arc.style.strokeDashoffset = (POMO_CIRCUMFERENCE * (1 - ratio)).toFixed(2);
+      arc.setAttribute('class', pomoRunning ? 'pomo-ring-arc running' : 'pomo-ring-arc');
+    }
+    var tag = $('pomoStatusTag');
+    if (tag) {
+      tag.textContent = pomoRunning ? 'RUNNING' : (pomoRemainSec < pomoTotalSec ? 'PAUSED' : 'FOCUS');
+      tag.className = pomoRunning ? 'pomo-status-tag running' : 'pomo-status-tag';
+    }
     var btn = $('pomoToggle');
-    btn.textContent = pomoRunning ? '暂停' : '开始专注';
+    btn.textContent = pomoRunning ? '暂停专注' : '开始专注';
     btn.className = pomoRunning ? 'pomo-btn start running' : 'pomo-btn start';
   }
 
@@ -502,16 +959,33 @@
       postJson('/api/page', { page: 'auto' });
     });
 
-    onFastTap($('btnPrev'), function () {
+    onFastTap($('btnPrev'), function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      showSkyControlsTemp();
       postJson('/api/spotify/control', { action: 'prev' });
     });
-    onFastTap($('btnPlayPause'), function () {
+    onFastTap($('btnPlayPause'), function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      showSkyControlsTemp();
       spotifyPlaying = !spotifyPlaying;
       $('btnPlayPause').innerHTML = spotifyPlaying ? '&#10074;&#10074;' : '&#9654;';
       postJson('/api/spotify/control', { action: 'playpause' });
     });
-    onFastTap($('btnNext'), function () {
+    onFastTap($('btnNext'), function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      showSkyControlsTemp();
       postJson('/api/spotify/control', { action: 'next' });
+    });
+    onFastTap($('skyCenterStage'), function () {
+      showSkyControlsTemp();
+      syncImmersiveTopbar(true);
+    });
+    onFastTap($('skyHud'), function () {
+      showSkyControlsTemp();
+      syncImmersiveTopbar(true);
+    });
+    onFastTap($('page-clock'), function () {
+      syncImmersiveTopbar(true);
     });
 
     var presets = document.querySelectorAll('.preset-btn');
@@ -659,15 +1133,21 @@
     }
   }
 
-  initLiquidLensFilter();
+  // Skipped unused SVG displacement canvas generation (saves RAM & boot CPU on LX04)
+  initPomoDialTicks();
   bindEvents();
   renderClock();
   renderPomodoro();
   connectSSE();
 
   setInterval(function () {
+    if (currentPage === 'spotify') {
+      // Only refresh mini topbar clock on music page so hidden AI/Clock DOM writes never hitch lyric animations
+      var now = new Date();
+      $('miniClock').textContent = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+      return;
+    }
     renderClock();
-    renderSpotifyTimeline();
     if (pomoRunning) {
       pomoRemainSec -= 1;
       if (pomoRemainSec <= 0) {

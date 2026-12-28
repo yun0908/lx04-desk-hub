@@ -7,18 +7,58 @@
   const q = new URLSearchParams(location.search), here = location.href;
   let auto = q.get('auto') !== '0', follow = q.get('follow') !== '0', paused = false, app = null, cur = null, idle = 0, next = 8, look = null, lookT = 0, held = null, talk = 0, talkT = 0, last = 0, lastDraw = 0, turn = 0;
   const tell = (type, more) => { const m = Object.assign({ aiPet: type, pet: cur }, more); if (parent !== window) parent.postMessage(m, '*'); dispatchEvent(new CustomEvent('aipet', { detail: m })); };
-  const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = new URL(src, here); s.onload = ok; s.onerror = () => no(new Error('cannot load ' + src)); document.head.append(s); });
+  const loadedScripts = new Set();
+  const script = src => {
+    const url = new URL(src, here).href;
+    if (loadedScripts.has(url)) return Promise.resolve();
+    return new Promise((ok, no) => {
+      const s = document.createElement('script');
+      s.src = url;
+      s.onload = () => { loadedScripts.add(url); ok(); };
+      s.onerror = () => no(new Error('cannot load ' + src));
+      document.head.append(s);
+    });
+  };
   const apps = {};
+  const destroyApp = key => {
+    const old = apps[key];
+    if (!old) return;
+    delete apps[key];
+    try { if (old.director) old.director.stop(); } catch (e) {}
+    try {
+      const gl = old.c && (old.c.getContext('webgl') || old.c.getContext('webgl2'));
+      const ext = gl && gl.getExtension('WEBGL_lose_context');
+      if (ext) ext.loseContext();
+    } catch (e) {}
+    try {
+      if (old.c) {
+        old.c.width = 1;
+        old.c.height = 1;
+        old.c.remove();
+      }
+    } catch (e) {}
+  };
   const boot = async key => { const P = PETS[key], dir = 'characters/' + key + '/'; window[P.ext] = '.webp'; for (const f of P.files) await script(dir + f);
     const c = document.createElement('canvas'); c.width = 400; c.height = 440; c.hidden = true; document.body.append(c);
     // the graphics driver restarted or the computer woke up: build her again on a new canvas
-    c.addEventListener('webglcontextlost', () => { delete apps[key]; c.remove(); if (app && app.c === c) app = null; if (cur === key || !cur) setTimeout(() => { if (!app) api.switchTo(key).catch(e => console.error(e)); }, 500); }, { once: true });
+    c.addEventListener('webglcontextlost', () => { if (apps[key] && apps[key].c === c) delete apps[key]; c.remove(); if (app && app.c === c) app = null; if (cur === key || !cur) setTimeout(() => { if (!app) api.switchTo(key).catch(e => console.error(e)); }, 500); }, { once: true });
     return Object.assign({ c }, await window[P.loader](c, new URL(dir, here).href)); };
   const api = window.aiPet = {
     get pet() { return cur; }, get pets() { return Object.keys(PETS); },
     get acts() { return app ? Object.keys(app.director.clips) : []; }, get busy() { return !!(app && app.director.busy); },
-    async switchTo(key) { if (!PETS[key]) throw new Error('unknown pet ' + key + '; use one of ' + Object.keys(PETS)); const n = ++turn, a = await (apps[key] = apps[key] || boot(key)); if (n !== turn) return;
-      if (app) { app.c.hidden = true; app.director.stop(); } app = a; cur = key; a.c.hidden = false; held = null; tell('ready', { acts: api.acts }); },
+    async switchTo(key) {
+      if (!PETS[key]) throw new Error('unknown pet ' + key + '; use one of ' + Object.keys(PETS));
+      if (cur === key && app) { app.c.hidden = false; tell('ready', { acts: api.acts }); return; }
+      const n = ++turn;
+      // Release previous pet WebGL context before allocating the new one (prevents 1GB RAM OOM/LMK on LX04)
+      if (cur && cur !== key) {
+        app = null;
+        destroyApp(cur);
+      }
+      const a = await (apps[key] = apps[key] || boot(key));
+      if (n !== turn) { destroyApp(key); return; }
+      app = a; cur = key; a.c.hidden = false; held = null; tell('ready', { acts: api.acts });
+    },
     play(name) { if (!app) return false; if (!app.director.clips[name]) { tell('error', { message: 'unknown act ' + name, acts: api.acts }); return false; } held = null; idle = 0; app.director.play(name); tell('act', { act: name }); return true; },
     hold(name) { if (api.play(name)) held = name; },        // repeat until play(), hold() or rest(): "she keeps typing while the job runs"
     rest() { held = null; if (app) app.director.stop(); },
@@ -27,7 +67,7 @@
     mouth(v) { talk = Math.max(0, Math.min(1, +v || 0)); }, // or drive the mouth yourself, 0..1, e.g. from audio volume
     setAuto(v) { auto = !!v; }, setFollow(v) { follow = !!v; },
     setPaused(v) { paused = !!v; if (!paused) { last = performance.now(); lastDraw = 0; } },
-    async preload(key) { if (!PETS[key] || apps[key]) return; apps[key] = boot(key); try { await apps[key]; } catch (e) { delete apps[key]; } } };
+    async preload() { /* Disabled on 1GB RAM LX04 to keep peak WebGL/VRAM single-instance and prevent LMK kills */ } };
   addEventListener('message', e => { const m = e.data; if (!m || typeof m !== 'object' || !['switchTo', 'play', 'hold', 'rest', 'look', 'say', 'mouth', 'setAuto', 'setFollow', 'setPaused', 'preload'].includes(m.aiPet)) return;
     Promise.resolve().then(() => api[m.aiPet](...(m.args || []))).catch(err => tell('error', { message: String(err.message || err) })); });
   addEventListener('pointermove', e => { if (!follow || !app || lookT > 1e6) return; const r = app.c.getBoundingClientRect(); look = [(e.clientX - r.left - r.width * .48) / (r.width * .55), (e.clientY - r.top - r.height * .49) / (r.height * .45)]; lookT = 3; }, { passive: true });

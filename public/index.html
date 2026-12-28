@@ -18,14 +18,23 @@
   </svg>
 
   <div id="stage" class="stage">
-    <!-- Custom Wallpaper behind Liquid Glass -->
-    <div class="ambient-bg" aria-hidden="true">
-      <img class="wallpaper-img" src="/wallpaper.jpg" alt="" />
-      <div class="wallpaper-scrim"></div>
+    <!-- Obsidian Silk Depth Ambient Room (PhoneBox Depth + Dark Silk + StandBy OLED) -->
+    <div class="ambient-bg theme-codex" id="ambientRoom" aria-hidden="true">
+      <div class="silk-ribbon silk-a"></div>
+      <div class="silk-ribbon silk-b"></div>
+      <div class="silk-center-halo"></div>
+      <div class="obsidian-vignette"></div>
     </div>
 
-    <!-- Floating Liquid Glass Pill Top Bar -->
-    <header class="topbar">
+    <!-- Full-bleed Kawarp WebGL Fluid Background (active on Music / YU7 Skyline Stage) -->
+    <div class="kawarp-bg-layer" id="kawarpBgLayer" aria-hidden="true">
+      <canvas class="kawarp-canvas" id="kawarpCanvas" width="256" height="154"></canvas>
+      <div class="kawarp-vignette"></div>
+      <div class="sky-horizon-glow" id="skyHorizonGlow"></div>
+    </div>
+
+    <!-- Floating Liquid Glass Pill Top Bar (auto-hides in immersive Clock/Music pages) -->
+    <header class="topbar" id="topbar">
       <div class="nav-tabs lg-pill" id="navTabs">
         <button class="tab-btn active" data-page="codex">
           <span class="dot" id="dotCodex"></span>Codex
@@ -148,97 +157,140 @@
         </div>
       </section>
 
-      <!-- PAGE 2: SPOTIFY VINYL LYRICS STAGE -->
-      <section class="page" id="page-spotify">
-        <div class="spotify-wrap lg-surface" id="spotifyWrap">
-          <div class="vinyl-col">
-            <div class="vinyl-stage">
-              <div class="tonearm" id="tonearm"></div>
-              <div class="vinyl-disc" id="vinylDisc">
-                <div class="vinyl-grooves"></div>
-                <div class="vinyl-label" id="vinylLabel">
-                  <img id="albumArt" class="album-art" alt="" />
-                  <div class="vinyl-fallback" id="vinylFallback">♪</div>
-                </div>
-                <div class="vinyl-hole"></div>
+      <!-- PAGE 2: XIAOMI YU7 HYPERVISION SKYLINE LYRICS + KAWARP FLUID STAGE -->
+      <section class="page page-skyline" id="page-spotify">
+        <div class="sky-stage" id="skyStage">
+          <!-- Layer 1: YU7 Left & Right Peripheral Drifting Ambient Glyph Clusters -->
+          <div class="sky-ambient-wing left" id="skyAmbientLeft" aria-hidden="true"></div>
+          <div class="sky-ambient-wing right" id="skyAmbientRight" aria-hidden="true"></div>
+
+          <!-- Layer 2: Central Panoramic Kinetic Lyrics Stage -->
+          <div class="sky-center-stage" id="skyCenterStage">
+            <!-- Intro / Idle Panoramic Album + Title Hero -->
+            <div class="sky-intro-hero" id="skyIntroHero">
+              <div class="sky-intro-art-wrap">
+                <img id="introAlbumArt" class="sky-intro-art" alt="" />
+                <div class="sky-intro-art-fallback" id="introArtFallback">♪</div>
+              </div>
+              <div class="sky-intro-meta">
+                <div class="sky-intro-title" id="introTitle">等待播放</div>
+                <div class="sky-intro-artist" id="introArtist">Spotify · YU7 天际歌词</div>
               </div>
             </div>
-            <div class="sp-controls lg-pill">
-              <button class="ctrl-btn" id="btnPrev" aria-label="Previous">&#9664;&#9664;</button>
-              <button class="ctrl-btn primary" id="btnPlayPause" aria-label="Play/Pause">&#9654;</button>
-              <button class="ctrl-btn" id="btnNext" aria-label="Next">&#9654;&#9654;</button>
+
+            <!-- Active Smooth GPU Lyric Reel -->
+            <div class="sky-lyrics-stack" id="skyLyricsStack">
+              <div class="sky-reel-viewport" id="skyReelViewport">
+                <div class="sky-reel-track" id="skyReelTrack"></div>
+              </div>
             </div>
           </div>
 
-          <div class="lyrics-col">
-            <div class="track-header">
-              <div class="track-title" id="trackTitle">未播放</div>
-              <div class="track-artist" id="trackArtist">Spotify</div>
-            </div>
+          <!-- Tap-to-Reveal Frosted Floating Transport Capsule -->
+          <div class="sky-controls-float lg-pill" id="skyControls">
+            <button class="ctrl-btn" id="btnPrev" aria-label="Previous">&#9664;&#9664;</button>
+            <button class="ctrl-btn primary" id="btnPlayPause" aria-label="Play/Pause">&#9654;</button>
+            <button class="ctrl-btn" id="btnNext" aria-label="Next">&#9654;&#9654;</button>
+          </div>
 
-            <div class="lyrics-box" id="lyricsBox">
-              <div class="lyric-line near">等待播放</div>
-            </div>
-
-            <div class="sp-progress-wrap">
-              <span class="time-txt" id="spCurTime">0:00</span>
-              <div class="sp-bar-track">
-                <div class="sp-bar-fill" id="spBarFill"></div>
+          <!-- Layer 3: Ultra-Minimal Panoramic Bottom HUD + Luminous Horizon Progress Rail -->
+          <div class="sky-hud" id="skyHud">
+            <div class="sky-hud-left">
+              <div class="sky-mini-art-wrap">
+                <img id="albumArt" class="sky-mini-art" alt="" />
+                <div class="sky-mini-fallback" id="vinylFallback">♪</div>
               </div>
-              <span class="time-txt right" id="spDurTime">0:00</span>
+              <div class="sky-hud-meta">
+                <div class="sky-hud-title" id="trackTitle">未播放</div>
+                <div class="sky-hud-artist" id="trackArtist">Spotify</div>
+              </div>
+              <div class="sky-eq" id="skyEq" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
             </div>
+            <div class="sky-hud-right">
+              <span class="sky-time-txt" id="spCurTime">0:00</span>
+              <span class="sky-time-sep">/</span>
+              <span class="sky-time-txt dim" id="spDurTime">0:00</span>
+            </div>
+          </div>
+
+          <div class="sky-progress-rail">
+            <div class="sky-progress-fill" id="spBarFill"></div>
           </div>
         </div>
       </section>
 
-      <!-- PAGE 3: FULL-BLEED LIQUID GLASS CLOCK (No cramped right sidebar) -->
+      <!-- PAGE 3: FULL-BLEED 3D MECHANICAL FLIP CLOCK (APPLE STANDBY STYLE) -->
       <section class="page" id="page-clock">
         <div class="clock-hero">
-          <div class="date-line" id="dateLine">12月27日 · 周日</div>
+          <div class="date-line" id="dateLine">12月28日 · 周一</div>
           <div class="flip-row">
-            <div class="flip-card lg-surface">
-              <span class="flip-num" id="flipH">00</span>
+            <div class="flip-card lg-surface" id="flipCardH">
+              <div class="flip-half flip-static-top"><span class="flip-num" id="flipHTop">00</span></div>
+              <div class="flip-half flip-static-bot"><span class="flip-num" id="flipHBot">00</span></div>
+              <div class="flip-half flip-leaf-top"><span class="flip-num" id="flipHLeafTop">00</span></div>
+              <div class="flip-half flip-leaf-bot"><span class="flip-num" id="flipHLeafBot">00</span></div>
               <div class="flip-split"></div>
+              <div class="flip-hinge left"></div>
+              <div class="flip-hinge right"></div>
             </div>
-            <div class="flip-colon">:</div>
-            <div class="flip-card lg-surface">
-              <span class="flip-num" id="flipM">00</span>
+            <div class="flip-colon" aria-hidden="true"><span></span><span></span></div>
+            <div class="flip-card lg-surface" id="flipCardM">
+              <div class="flip-half flip-static-top"><span class="flip-num" id="flipMTop">00</span></div>
+              <div class="flip-half flip-static-bot"><span class="flip-num" id="flipMBot">00</span></div>
+              <div class="flip-half flip-leaf-top"><span class="flip-num" id="flipMLeafTop">00</span></div>
+              <div class="flip-half flip-leaf-bot"><span class="flip-num" id="flipMLeafBot">00</span></div>
               <div class="flip-split"></div>
+              <div class="flip-hinge left"></div>
+              <div class="flip-hinge right"></div>
               <span class="flip-sec-badge" id="flipS">00</span>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- PAGE 4: DEDICATED FULL-BLEED POMODORO -->
+      <!-- PAGE 4: PRECISION INSTRUMENT CIRCULAR DIAL POMODORO -->
       <section class="page" id="page-pomo">
         <div class="pomo-hero lg-surface">
-          <div class="pomo-presets">
-            <button class="preset-btn active" data-min="25">25m</button>
-            <button class="preset-btn" data-min="5">5m</button>
-            <button class="preset-btn" data-min="15">15m</button>
+          <div class="pomo-dial-wrap">
+            <svg class="pomo-dial-svg" viewBox="0 0 280 280" width="280" height="280" aria-hidden="true">
+              <g id="pomoTicks"></g>
+              <circle class="pomo-ring-track" cx="140" cy="140" r="112" />
+              <circle class="pomo-ring-arc" id="pomoRingArc" cx="140" cy="140" r="112" />
+            </svg>
+            <div class="pomo-dial-center">
+              <div class="pomo-status-tag" id="pomoStatusTag">FOCUS</div>
+              <div class="pomo-timer" id="pomoTimer">25:00</div>
+            </div>
           </div>
 
-          <div class="pomo-timer" id="pomoTimer">25:00</div>
-
-          <div class="pomo-bar-track">
-            <div class="pomo-bar-fill" id="pomoBarFill"></div>
-          </div>
-
-          <div class="pomo-actions">
-            <button class="pomo-btn start" id="pomoToggle">开始专注</button>
-            <button class="pomo-btn reset" id="pomoReset" aria-label="Reset">&#8635;</button>
+          <div class="pomo-ctrl-col">
+            <div class="pomo-title">专注计时</div>
+            <div class="pomo-presets">
+              <button class="preset-btn active" data-min="25">25m</button>
+              <button class="preset-btn" data-min="5">5m</button>
+              <button class="preset-btn" data-min="15">15m</button>
+            </div>
+            <div class="pomo-actions">
+              <button class="pomo-btn start" id="pomoToggle">开始专注</button>
+              <button class="pomo-btn reset" id="pomoReset" aria-label="Reset">&#8635;</button>
+            </div>
           </div>
         </div>
       </section>
     </main>
 
-    <!-- Night overlay -->
+    <!-- Night Overlay (Dim / Apple StandBy Red / Blackout) -->
     <div class="night-overlay" id="nightOverlay">
-      <div class="night-clock" id="nightClock">--:--</div>
+      <div class="night-stack">
+        <div class="night-date" id="nightDate">12月28日 · 周一</div>
+        <div class="night-clock" id="nightClock">--:--</div>
+      </div>
     </div>
   </div>
 
+  <script src="/kawarp.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
