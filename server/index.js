@@ -7,7 +7,7 @@ const { loadConfig, saveConfig } = require('./config');
 const { collectCodexStatus } = require('./collectors/codex');
 const { collectAntigravityStatus, pushAntigravityState } = require('./collectors/antigravity');
 const { collectSpotifyStatus, controlSpotify } = require('./collectors/spotify');
-const { syncIdleScreen, setScreenPower } = require('./collectors/idle');
+const { syncIdleScreen, setScreenPower, setHardwareKeyHandler } = require('./collectors/idle');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MIME = {
@@ -270,10 +270,11 @@ async function pollAll() {
     spotify = spRes;
   }
 
-  const routing = decideActivePage(config, codex, antigravity, spotify);
   const night = isNightNow(config);
   const localIp = getLocalIp();
   const idleSleep = await syncIdleScreen(config, { localIp, port: config.port });
+  // Compute routing AFTER all async awaits so a hardware key press or /api/page during pollAll is never overwritten
+  const routing = decideActivePage(config, codex, antigravity, spotify);
 
   latestState = {
     serverTimeMs: Date.now(),
@@ -351,6 +352,22 @@ function serveStatic(res, relPath) {
   fs.createReadStream(fullPath).pipe(res);
 }
 
+const PAGE_ORDER = ['codex', 'antigravity', 'spotify', 'clock', 'pomo'];
+
+function stepActivePage(dir, lockSec = 600) {
+  const cur = (latestState && latestState.activePage) || (manualPageLock && manualPageLock.page) || 'codex';
+  const idx = PAGE_ORDER.indexOf(cur);
+  const nextIdx = ((idx < 0 ? 0 : idx) + (dir > 0 ? 1 : -1) + PAGE_ORDER.length) % PAGE_ORDER.length;
+  const nextPage = PAGE_ORDER[nextIdx];
+  manualPageLock = { page: nextPage, expiresAt: Date.now() + lockSec * 1000 };
+  if (latestState) {
+    latestState.activePage = nextPage;
+    latestState.pageReason = 'manual_lock';
+    broadcast(latestState);
+  }
+  return nextPage;
+}
+
 const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = urlObj.pathname;
@@ -387,6 +404,19 @@ const server = http.createServer(async (req, res) => {
       const updated = saveConfig(body);
       await pollAll();
       sendJson(res, 200, { ok: true, config: updated });
+    } catch (e) {
+      sendJson(res, 400, { ok: false, error: e.message });
+    }
+    return;
+  }
+
+  if (pathname === '/api/page/step' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const dir = Number(body.dir) < 0 ? -1 : 1;
+      const lockSec = Number(body.lockSec) || 600;
+      const page = stepActivePage(dir, lockSec);
+      sendJson(res, 200, { ok: true, page, manualPageLock });
     } catch (e) {
       sendJson(res, 400, { ok: false, error: e.message });
     }
@@ -518,8 +548,18 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`  局域网音箱访问地址  : http://${ip}:${PORT}/`);
   console.log('======================================================');
   console.log('');
+  setHardwareKeyHandler((keyName) => {
+    const dir = keyName === 'volume_up' ? 1 : -1;
+    const nextPage = stepActivePage(dir, 600);
+    console.log(`[keys] LX04 ${keyName} -> ${nextPage}`);
+  });
   pollAll().catch(() => {});
   setInterval(() => {
-    pollAll().catch(() => {});
+    setHardwareKeyHandler((keyName) => {
+    const dir = keyName === 'volume_up' ? 1 : -1;
+    const nextPage = stepActivePage(dir, 600);
+    console.log(`[keys] LX04 ${keyName} -> ${nextPage}`);
+  });
+  pollAll().catch(() => {});
   }, 1500);
 });

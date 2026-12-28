@@ -27,10 +27,12 @@
   var pomoRunning = false;
   var POMO_CIRCUMFERENCE = 2 * Math.PI * 112;
 
-  // 3D Mechanical Flip Clock & Immersive Topbar state
+  // 3D Mechanical Flip Clock & Page Navigation state
+  var PAGE_ORDER = ['codex', 'antigravity', 'spotify', 'clock', 'pomo'];
   var lastFlipH = '';
   var lastFlipM = '';
-  var immersiveHideTimer = null;
+  var pageDotsTimer = null;
+  var lastSwipeAt = 0;
 
   function $(id) {
     return document.getElementById(id);
@@ -72,53 +74,45 @@
     return '空闲';
   }
 
-  function setActivePage(page) {
+  function flashPageDots() {
+    var dots = $('pageDots');
+    if (!dots) return;
+    var spans = dots.getElementsByTagName('span');
+    var idx = PAGE_ORDER.indexOf(currentPage);
+    for (var i = 0; i < spans.length; i++) {
+      spans[i].className = i === idx ? 'active' : '';
+    }
+    dots.className = 'page-dots visible';
+    if (pageDotsTimer) clearTimeout(pageDotsTimer);
+    pageDotsTimer = setTimeout(function () {
+      dots.className = 'page-dots';
+    }, 1450);
+  }
+
+  function stepPage(dir) {
+    var idx = PAGE_ORDER.indexOf(currentPage);
+    if (idx < 0) idx = 0;
+    var nextIdx = (idx + (dir > 0 ? 1 : -1) + PAGE_ORDER.length) % PAGE_ORDER.length;
+    var target = PAGE_ORDER[nextIdx];
+    localSwitchUntil = Date.now() + 1800;
+    setActivePage(target, true);
+    postJson('/api/page', { page: target, lockSec: 600 });
+  }
+
+  function setActivePage(page, showIndicator) {
     if (currentPage === page) return;
     currentPage = page;
-    var pages = ['codex', 'antigravity', 'spotify', 'clock', 'pomo'];
-    for (var i = 0; i < pages.length; i++) {
-      var p = pages[i];
+    for (var i = 0; i < PAGE_ORDER.length; i++) {
+      var p = PAGE_ORDER[i];
       var el = $('page-' + p);
       if (el) {
         var baseCls = p === 'spotify' ? 'page page-skyline' : 'page';
         el.className = p === page ? baseCls + ' active' : baseCls;
       }
     }
-    var btns = document.querySelectorAll('.tab-btn');
-    for (var j = 0; j < btns.length; j++) {
-      var bp = btns[j].getAttribute('data-page');
-      btns[j].className = bp === page ? 'tab-btn active' : 'tab-btn';
-    }
     syncSharedPetPage();
     syncKawarpPage();
-    syncImmersiveTopbar(true);
-  }
-
-  function setTopbarHidden(hidden) {
-    var tb = $('topbar');
-    var pg = $('pages');
-    if (tb) tb.className = hidden ? 'topbar immersive-hidden' : 'topbar';
-    if (pg) pg.className = (hidden && currentPage === 'clock') ? 'pages immersive-center' : 'pages';
-  }
-
-  function syncImmersiveTopbar(showNow) {
-    if (immersiveHideTimer) {
-      clearTimeout(immersiveHideTimer);
-      immersiveHideTimer = null;
-    }
-    var isImmersive = currentPage === 'clock' || currentPage === 'spotify';
-    if (!isImmersive) {
-      setTopbarHidden(false);
-      return;
-    }
-    if (showNow) {
-      setTopbarHidden(false);
-    }
-    immersiveHideTimer = setTimeout(function () {
-      if (currentPage === 'clock' || currentPage === 'spotify') {
-        setTopbarHidden(true);
-      }
-    }, 4500);
+    if (showIndicator) flashPageDots();
   }
 
   function postJson(url, body, cb) {
@@ -171,7 +165,8 @@
     var weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
     var dateStr = (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + weekdays[now.getDay()];
 
-    $('miniClock').textContent = hh + ':' + mm;
+    var miniClock = $('miniClock');
+    if (miniClock) miniClock.textContent = hh + ':' + mm;
     $('nightClock').textContent = hh + ':' + mm;
     if ($('nightDate')) $('nightDate').textContent = dateStr;
     $('dateLine').textContent = dateStr;
@@ -333,6 +328,9 @@
         syncSharedPetStatus(latestData);
       }
       // Single-pet memory mode for 1GB RAM LX04: do not preload a second WebGL rig in background
+    } else if (msg.aiPet === 'swipe') {
+      lastSwipeAt = Date.now();
+      stepPage(msg.dir > 0 ? 1 : -1);
     } else if (msg.aiPet === 'tap') {
       var acts = sharedPet.acts || [];
       if (acts.length > 0) {
@@ -665,7 +663,8 @@
     spotifyPosBase = Number(sp.positionSec) || 0;
     spotifyPosAt = Date.now();
 
-    $('dotSpotify').className = spotifyPlaying ? 'dot playing' : 'dot';
+    var dotSpotify = $('dotSpotify');
+    if (dotSpotify) dotSpotify.className = spotifyPlaying ? 'dot playing' : 'dot';
     $('btnPlayPause').innerHTML = spotifyPlaying ? '&#10074;&#10074;' : '&#9654;';
     var eq = $('skyEq');
     if (eq) eq.className = spotifyPlaying ? 'sky-eq playing' : 'sky-eq';
@@ -857,12 +856,16 @@
     renderSpotify(data);
     renderNightMode(data);
 
-    $('routePill').textContent = data.pageReason === 'manual_lock' ? '锁定' : '自动';
+    var routePill = $('routePill');
+    if (routePill) routePill.textContent = data.pageReason === 'manual_lock' ? '锁定' : '自动';
 
     var carouselOn = data.config && data.config.carousel && data.config.carousel.enabled;
     if (Date.now() > localSwitchUntil) {
       if (data.pageReason === 'manual_lock' || data.pageReason === 'your_turn' || data.pageReason === 'ai_working' || !carouselOn) {
-        setActivePage(data.activePage || 'clock');
+        var nextPage = data.activePage || 'clock';
+        if (nextPage !== currentPage) {
+          setActivePage(nextPage, data.pageReason === 'manual_lock');
+        }
       }
     }
     syncCarouselTimer(data.config);
@@ -942,23 +945,6 @@
   }
 
   function bindEvents() {
-    var tabs = document.querySelectorAll('.tab-btn');
-    for (var i = 0; i < tabs.length; i++) {
-      onFastTap(tabs[i], function () {
-        var page = this.getAttribute('data-page');
-        localSwitchUntil = Date.now() + 1800;
-        setActivePage(page);
-        $('routePill').textContent = '锁定';
-        postJson('/api/page', { page: page, lockSec: 180 });
-      });
-    }
-
-    onFastTap($('routePill'), function () {
-      localSwitchUntil = 0;
-      $('routePill').textContent = '自动';
-      postJson('/api/page', { page: 'auto' });
-    });
-
     onFastTap($('btnPrev'), function (e) {
       if (e && e.stopPropagation) e.stopPropagation();
       showSkyControlsTemp();
@@ -976,17 +962,17 @@
       showSkyControlsTemp();
       postJson('/api/spotify/control', { action: 'next' });
     });
-    onFastTap($('skyCenterStage'), function () {
-      showSkyControlsTemp();
-      syncImmersiveTopbar(true);
-    });
-    onFastTap($('skyHud'), function () {
-      showSkyControlsTemp();
-      syncImmersiveTopbar(true);
-    });
-    onFastTap($('page-clock'), function () {
-      syncImmersiveTopbar(true);
-    });
+
+    // Music tap-to-reveal transport bar (only on genuine tap, never during horizontal swipe)
+    function bindMusicTapReveal(el) {
+      if (!el) return;
+      el.addEventListener('click', function () {
+        if (Date.now() - lastSwipeAt < 380) return;
+        showSkyControlsTemp();
+      });
+    }
+    bindMusicTapReveal($('skyCenterStage'));
+    bindMusicTapReveal($('skyHud'));
 
     var presets = document.querySelectorAll('.preset-btn');
     for (var j = 0; j < presets.length; j++) {
@@ -1015,19 +1001,67 @@
       $('nightOverlay').className = 'night-overlay';
     });
 
-    var touchStartX = 0;
-    $('pages').addEventListener('touchstart', function (e) {
-      if (e.touches && e.touches.length) touchStartX = e.touches[0].clientX;
+    // Global horizontal touch swipe (left = next page, right = prev page) across entire 800x480 stage
+    var stageEl = $('stage') || $('pages');
+    var swX = 0;
+    var swY = 0;
+    var swActive = false;
+
+    stageEl.addEventListener('touchstart', function (e) {
+      if (!e.touches || !e.touches.length) return;
+      swX = e.touches[0].clientX;
+      swY = e.touches[0].clientY;
+      swActive = true;
+    }, { passive: true });
+
+    stageEl.addEventListener('touchend', function (e) {
+      if (!swActive || !e.changedTouches || !e.changedTouches.length) return;
+      swActive = false;
+      var dx = e.changedTouches[0].clientX - swX;
+      var dy = e.changedTouches[0].clientY - swY;
+      if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+        lastSwipeAt = Date.now();
+        stepPage(dx < 0 ? 1 : -1);
+      } else if (currentPage === 'spotify' && Math.abs(dx) < 16 && Math.abs(dy) < 16) {
+        var t = e.target;
+        if (!t || !t.closest || !t.closest('.sky-controls-float')) {
+          showSkyControlsTemp();
+        }
+      }
+    }, { passive: true });
+
+    // Mouse horizontal drag support (convenient inside /settings preview)
+    var mouseDown = false;
+    var mX = 0;
+    var mY = 0;
+    stageEl.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      mouseDown = true;
+      mX = e.clientX;
+      mY = e.clientY;
     });
-    $('pages').addEventListener('touchend', function (e) {
-      if (!e.changedTouches || !e.changedTouches.length) return;
-      var dx = e.changedTouches[0].clientX - touchStartX;
-      if (Math.abs(dx) < 60) return;
-      var order = ['codex', 'antigravity', 'spotify', 'clock', 'pomo'];
-      var idx = order.indexOf(currentPage);
-      var nextIdx = dx < 0 ? (idx + 1) % order.length : (idx + order.length - 1) % order.length;
-      setActivePage(order[nextIdx]);
-      postJson('/api/page', { page: order[nextIdx], lockSec: 180 });
+    stageEl.addEventListener('mouseup', function (e) {
+      if (!mouseDown) return;
+      mouseDown = false;
+      var dx = e.clientX - mX;
+      var dy = e.clientY - mY;
+      if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+        lastSwipeAt = Date.now();
+        stepPage(dx < 0 ? 1 : -1);
+      }
+    });
+
+    // Keyboard & remapped hardware Volume +/- keys fallback
+    window.addEventListener('keydown', function (e) {
+      var k = e.key || '';
+      var code = e.keyCode || 0;
+      if (k === 'ArrowRight' || k === 'PageDown' || k === 'AudioVolumeUp' || k === 'F11' || code === 39 || code === 34 || code === 122) {
+        e.preventDefault();
+        stepPage(1);
+      } else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'AudioVolumeDown' || k === 'F12' || code === 37 || code === 33 || code === 123) {
+        e.preventDefault();
+        stepPage(-1);
+      }
     });
   }
 
@@ -1142,9 +1176,6 @@
 
   setInterval(function () {
     if (currentPage === 'spotify') {
-      // Only refresh mini topbar clock on music page so hidden AI/Clock DOM writes never hitch lyric animations
-      var now = new Date();
-      $('miniClock').textContent = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
       return;
     }
     renderClock();

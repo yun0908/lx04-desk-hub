@@ -98,6 +98,37 @@ chown -R 0:0 /data/adb/modules/lx04-webview/system/priv-app
 chmod 0755 /data/adb/modules/lx04-webview/system/priv-app /data/adb/modules/lx04-webview/system/priv-app/MicoRomUpdate
 chmod 0644 /data/adb/modules/lx04-webview/system/priv-app/MicoRomUpdate/.replace
 chcon -R u:object_r:system_file:s0 /data/adb/modules/lx04-webview/system/priv-app 2>/dev/null || true
+
+# 将音箱顶部物理音量加/减键映射为切页功能键（避免按音量键切页时弹出系统音量条，小爱语音调音量仍正常）
+mkdir -p /data/adb/modules/lx04-webview/system/usr/keylayout
+cat << 'KLEOF' > /data/adb/modules/lx04-webview/system/usr/keylayout/mtk-kpd.kl.tmp
+key 158   BACK
+key 102   HOME
+key 105   DPAD_LEFT
+key 106   DPAD_RIGHT
+key 103   DPAD_UP
+key 108   DPAD_DOWN
+key 232   DPAD_CENTER
+key 115   F11
+key 114   F12
+key 113   MUTE
+key 116   POWER
+key 164   MEDIA_PLAY_PAUSE
+key 128   MEDIA_STOP
+key 163   MEDIA_NEXT
+key 165   MEDIA_PREVIOUS
+KLEOF
+mv /data/adb/modules/lx04-webview/system/usr/keylayout/mtk-kpd.kl.tmp /data/adb/modules/lx04-webview/system/usr/keylayout/mtk-kpd.kl
+cat << 'KLEOF' > /data/adb/modules/lx04-webview/system/usr/keylayout/mtk-pmic-keys.kl.tmp
+key 114   F12
+key 115   F11
+key 116   POWER
+KLEOF
+mv /data/adb/modules/lx04-webview/system/usr/keylayout/mtk-pmic-keys.kl.tmp /data/adb/modules/lx04-webview/system/usr/keylayout/mtk-pmic-keys.kl
+chown -R 0:0 /data/adb/modules/lx04-webview/system/usr
+chmod 0755 /data/adb/modules/lx04-webview/system/usr /data/adb/modules/lx04-webview/system/usr/keylayout
+chmod 0644 /data/adb/modules/lx04-webview/system/usr/keylayout/mtk-kpd.kl /data/adb/modules/lx04-webview/system/usr/keylayout/mtk-pmic-keys.kl
+chcon -R u:object_r:system_file:s0 /data/adb/modules/lx04-webview/system/usr 2>/dev/null || true
 "
 
 # 5. 写入带前台看门狗 + 防 OOM 保护 + 停用 OTA 引擎的开机守护脚本并立即生效

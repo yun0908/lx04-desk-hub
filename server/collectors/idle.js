@@ -1,9 +1,15 @@
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 
 const WALLPANEL_PKG = 'xyz.wallpanel.app';
 const WALLPANEL_ACTIVITY = 'xyz.wallpanel.app/.ui.activities.BrowserActivityNative';
 const DEFAULT_LX04_MAC = '3c:cd:57:03:a6:12';
+
+let hardwareKeyHandler = null;
+let keyListenerProcs = [];
+let keyListenerSerial = '';
+let lastHardwareKeyAt = 0;
+let nextKeyRetryAt = 0;
 
 let lastScreenState = null; // 'awake' | 'asleep' | null
 let lastAdbActionAt = 0;
@@ -372,6 +378,90 @@ async function setScreenPower(target, action, fullConfig) {
   }
 }
 
+function stopHardwareKeyListener() {
+  for (const proc of keyListenerProcs) {
+    try { proc.kill('SIGTERM'); } catch {}
+  }
+  keyListenerProcs = [];
+  keyListenerSerial = '';
+}
+
+function setHardwareKeyHandler(fn) {
+  hardwareKeyHandler = typeof fn === 'function' ? fn : null;
+}
+
+function spawnEvdevReader(conn, devPath) {
+  // Use `adb exec-out cat /dev/input/eventX` for 100% raw unbuffered binary stream (0% CPU kernel read, <1ms latency, zero stdio buffering or CRLF mangling)
+  const proc = spawn(conn.adb, ['-s', conn.serial, 'exec-out', `cat ${devPath}`], {
+    stdio: ['ignore', 'pipe', 'ignore']
+  });
+  let buf = Buffer.alloc(0);
+
+  proc.stdout.on('data', (chunk) => {
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+    // ARMv7 32-bit Linux struct input_event = 16 bytes: tv_sec(4) + tv_usec(4) + type(2) + code(2) + value(4)
+    while (buf.length >= 16) {
+      const type = buf.readUInt16LE(8);
+      const code = buf.readUInt16LE(10);
+      const val = buf.readInt32LE(12);
+      buf = buf.subarray(16);
+
+      if (type !== 1 || val !== 1) continue; // EV_KEY (1) + KEY_DOWN (1) only
+      let keyName = null;
+      if (code === 115) keyName = 'volume_up';
+      else if (code === 114) keyName = 'volume_down';
+      if (!keyName) continue;
+
+      const now = Date.now();
+      if (now - lastHardwareKeyAt < 220) continue;
+      lastHardwareKeyAt = now;
+      try {
+        if (hardwareKeyHandler) hardwareKeyHandler(keyName);
+      } catch (err) {
+        console.warn('[keys] Handler error:', err.message);
+      }
+    }
+  });
+
+  const onDead = () => {
+    const idx = keyListenerProcs.indexOf(proc);
+    if (idx !== -1) keyListenerProcs.splice(idx, 1);
+    if (keyListenerProcs.length === 0) {
+      keyListenerSerial = '';
+      nextKeyRetryAt = Date.now() + 3000;
+    }
+  };
+  proc.on('exit', onDead);
+  proc.on('error', onDead);
+  return proc;
+}
+
+function ensureHardwareKeyListener(conn) {
+  if (!hardwareKeyHandler || !conn || !conn.serial) return;
+  if (keyListenerProcs.length > 0 && keyListenerSerial === conn.serial) return;
+  if (Date.now() < nextKeyRetryAt) return;
+
+  stopHardwareKeyListener();
+  keyListenerSerial = conn.serial;
+
+  try {
+    // Watch both event0 (mtk-kpd: Volume+/Volume-) and event1 (mtk-pmic-keys: Volume-/Power), never touchscreen event4
+    keyListenerProcs = [
+      spawnEvdevReader(conn, '/dev/input/event0'),
+      spawnEvdevReader(conn, '/dev/input/event1')
+    ];
+    console.log(`[keys] Attached unbuffered LX04 volume key listener (${conn.mode}:${conn.serial})`);
+  } catch (err) {
+    stopHardwareKeyListener();
+    nextKeyRetryAt = Date.now() + 5000;
+    console.warn('[keys] Failed to spawn hardware key listener:', err.message);
+  }
+}
+
+process.once('exit', stopHardwareKeyListener);
+process.once('SIGTERM', () => { stopHardwareKeyListener(); process.exit(0); });
+process.once('SIGINT', () => { stopHardwareKeyListener(); process.exit(0); });
+
 async function syncIdleScreen(config, runtimeCtx) {
   const cfg = (config && config.idleSleep) || {};
   const enabled = Boolean(cfg.enabled);
@@ -398,12 +488,13 @@ async function syncIdleScreen(config, runtimeCtx) {
       .then(async (conn) => {
         if (!conn) return;
         await ensureTransportAndUrl(conn, runtimeCtx);
+        ensureHardwareKeyListener(conn);
 
         const now = Date.now();
         if (shouldSleep && lastScreenState !== 'asleep') {
           await sendPowerAction(conn, 'sleep');
           console.log(`[idle] Host idle ${idleSec}s >= ${timeoutSec}s -> LX04 screen SLEEP (${conn.mode})`);
-        } else if (!shouldSleep && (lastScreenState !== 'awake' || mouseJustMovedAfterPause)) {
+        } else if (!shouldSleep && lastScreenState !== 'awake') {
           if (now - lastAdbActionAt > 2500) {
             await sendPowerAction(conn, 'wake');
             console.log(`[idle] Host active (${idleSec}s) -> LX04 screen WAKE + WallPanel (${conn.mode})`);
@@ -438,5 +529,6 @@ async function syncIdleScreen(config, runtimeCtx) {
 
 module.exports = {
   syncIdleScreen,
-  setScreenPower
+  setScreenPower,
+  setHardwareKeyHandler
 };

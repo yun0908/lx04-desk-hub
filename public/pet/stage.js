@@ -86,7 +86,18 @@
   addEventListener('message', e => { const m = e.data; if (!m || typeof m !== 'object' || !['switchTo', 'play', 'hold', 'rest', 'look', 'say', 'mouth', 'setAuto', 'setFollow', 'setPaused', 'preload'].includes(m.aiPet)) return;
     Promise.resolve().then(() => api[m.aiPet](...(m.args || []))).catch(err => tell('error', { message: String(err.message || err) })); });
   addEventListener('pointermove', e => { if (!follow || !app || lookT > 1e6) return; const r = app.c.getBoundingClientRect(); look = [(e.clientX - r.left - r.width * .48) / (r.width * .55), (e.clientY - r.top - r.height * .49) / (r.height * .45)]; lookT = 3; }, { passive: true });
-  addEventListener('click', () => { if (!app) return; tell('tap'); if (!app.director.busy) app.director.play('jump'); });
+  let swX = 0, swY = 0, swActive = false, lastSwipeAt = 0;
+  addEventListener('touchstart', e => { if (!e.touches || !e.touches.length) return; swX = e.touches[0].clientX; swY = e.touches[0].clientY; swActive = true; }, { passive: true });
+  addEventListener('touchend', e => {
+    if (!swActive || !e.changedTouches || !e.changedTouches.length) return;
+    swActive = false;
+    const dx = e.changedTouches[0].clientX - swX, dy = e.changedTouches[0].clientY - swY;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+      lastSwipeAt = Date.now();
+      tell('swipe', { dir: dx < 0 ? 1 : -1 });
+    }
+  }, { passive: true });
+  addEventListener('click', () => { if (!app || Date.now() - lastSwipeAt < 380) return; tell('tap'); if (!app.director.busy) app.director.play('jump'); });
   const frame = now => {
     requestAnimationFrame(frame);
     if (paused || !app) return;
