@@ -20,44 +20,59 @@
     });
   };
   const apps = {};
-  const destroyApp = key => {
-    const old = apps[key];
-    if (!old) return;
-    delete apps[key];
-    try { if (old.director) old.director.stop(); } catch (e) {}
-    try {
-      const gl = old.c && (old.c.getContext('webgl') || old.c.getContext('webgl2'));
-      const ext = gl && gl.getExtension('WEBGL_lose_context');
-      if (ext) ext.loseContext();
-    } catch (e) {}
-    try {
-      if (old.c) {
-        old.c.width = 1;
-        old.c.height = 1;
-        old.c.remove();
-      }
-    } catch (e) {}
+  const hideAllExcept = keepCanvas => {
+    const nodes = document.body.querySelectorAll('canvas');
+    for (let i = 0; i < nodes.length; i++) {
+      const c = nodes[i];
+      const keep = c === keepCanvas;
+      c.hidden = !keep;
+      c.style.display = keep ? 'block' : 'none';
+    }
   };
-  const boot = async key => { const P = PETS[key], dir = 'characters/' + key + '/'; window[P.ext] = '.webp'; for (const f of P.files) await script(dir + f);
-    const c = document.createElement('canvas'); c.width = 400; c.height = 440; c.hidden = true; document.body.append(c);
+  const boot = async key => {
+    const P = PETS[key], dir = 'characters/' + key + '/';
+    window[P.ext] = '.webp';
+    for (const f of P.files) await script(dir + f);
+    const c = document.createElement('canvas');
+    c.width = 400;
+    c.height = 440;
+    c.hidden = true;
+    c.style.display = 'none';
+    document.body.append(c);
     // the graphics driver restarted or the computer woke up: build her again on a new canvas
-    c.addEventListener('webglcontextlost', () => { if (apps[key] && apps[key].c === c) delete apps[key]; c.remove(); if (app && app.c === c) app = null; if (cur === key || !cur) setTimeout(() => { if (!app) api.switchTo(key).catch(e => console.error(e)); }, 500); }, { once: true });
-    return Object.assign({ c }, await window[P.loader](c, new URL(dir, here).href)); };
+    c.addEventListener('webglcontextlost', () => {
+      delete apps[key];
+      c.remove();
+      if (app && app.c === c) app = null;
+      if (cur === key || !cur) setTimeout(() => { if (!app) api.switchTo(key).catch(e => console.error(e)); }, 500);
+    }, { once: true });
+    return Object.assign({ c }, await window[P.loader](c, new URL(dir, here).href));
+  };
   const api = window.aiPet = {
     get pet() { return cur; }, get pets() { return Object.keys(PETS); },
     get acts() { return app ? Object.keys(app.director.clips) : []; }, get busy() { return !!(app && app.director.busy); },
     async switchTo(key) {
       if (!PETS[key]) throw new Error('unknown pet ' + key + '; use one of ' + Object.keys(PETS));
-      if (cur === key && app) { app.c.hidden = false; tell('ready', { acts: api.acts }); return; }
       const n = ++turn;
-      // Release previous pet WebGL context before allocating the new one (prevents 1GB RAM OOM/LMK on LX04)
-      if (cur && cur !== key) {
+      // Immediately hide previous pet so two mascots can NEVER overlap while switching or loading
+      if (app && cur !== key) {
+        try { app.director.stop(); } catch (e) {}
         app = null;
-        destroyApp(cur);
+        hideAllExcept(null);
       }
       const a = await (apps[key] = apps[key] || boot(key));
-      if (n !== turn) { destroyApp(key); return; }
-      app = a; cur = key; a.c.hidden = false; held = null; tell('ready', { acts: api.acts });
+      if (n !== turn) {
+        if (a && a.c) { a.c.hidden = true; a.c.style.display = 'none'; }
+        return;
+      }
+      if (app && app !== a) {
+        try { app.director.stop(); } catch (e) {}
+      }
+      app = a;
+      cur = key;
+      hideAllExcept(a.c);
+      held = null;
+      tell('ready', { acts: api.acts });
     },
     play(name) { if (!app) return false; if (!app.director.clips[name]) { tell('error', { message: 'unknown act ' + name, acts: api.acts }); return false; } held = null; idle = 0; app.director.play(name); tell('act', { act: name }); return true; },
     hold(name) { if (api.play(name)) held = name; },        // repeat until play(), hold() or rest(): "she keeps typing while the job runs"

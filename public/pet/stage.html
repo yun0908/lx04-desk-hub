@@ -8,7 +8,7 @@
      Page API: window.aiPet  (below), same commands by postMessage: frame.contentWindow.postMessage({ aiPet: 'play', args: ['wave'] }, '*')
      Events:   the parent window gets { aiPet: 'ready' | 'act' | 'error' | 'tap', pet, ... }
      Needs http(s) or an app protocol: textures and JSON do not load from file://. See INTEGRATE.md. -->
-<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}canvas{position:fixed;left:50%;bottom:0;transform:translateX(-50%);height:min(100vh,110vw);width:auto;aspect-ratio:900/990;touch-action:none;cursor:pointer}</style>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}canvas{position:fixed;left:50%;bottom:0;transform:translateX(-50%);height:min(100vh,110vw);width:auto;aspect-ratio:900/990;touch-action:none;cursor:pointer}canvas[hidden]{display:none!important}</style>
 </head>
 <body>
 <script src="engine/pet-engine.js"></script><script src="engine/director.js"></script>
